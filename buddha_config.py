@@ -1,0 +1,54 @@
+"""Centralized configuration for BUDDHA personal assistant."""
+
+import os
+
+# Assistant identity
+ASSISTANT_NAME = os.getenv("BUDDHA_NAME", "BUDDHA")
+
+# How BUDDHA addresses the user
+ADDRESS_AS = os.getenv("BUDDHA_ADDRESS_AS", "Abhinav")
+
+# Primary wake word and accepted speech-recognition mishearing variants
+WAKE_WORD = os.getenv("BUDDHA_WAKE_WORD", "hey buddha")
+WAKE_PHRASES = [
+    "hey buddha",
+    "buddha",
+    "buda",
+    "budda",
+    "bhuddha",
+    "booda",
+    "hey buda",
+    "hey budda",
+    "hey bhuddha",
+    "hey booda",
+    "hay buddha",
+    "hi buddha",
+]
+
+# Stop phrases to interrupt active tasks/speech
+STOP_PHRASES = [
+    "buddha stop",
+    "buda stop",
+    "budda stop",
+    "bhuddha stop",
+    "hey buddha stop",
+    "buddha halt",
+    "buddha cancel",
+    "buddha abort",
+    "buddha shut up",
+]
+
+# Default location and user profile for personalization
+DEFAULT_LOCATION = os.getenv("BUDDHA_LOCATION", "Kochi, Kerala, India")
+
+USER_PROFILE = {
+    "name": ADDRESS_AS,
+    "full_name": "Abhinav Abhilash",
+    "city": "Kochi",
+    "education": "first year BCA student at Jain University Kochi",
+    "role": "fullstack ai developer",
+    "os": "Windows 11",
+    "interests": "building AI and websites",
+    "hobbies": "Coding, playing games (Minecraft, Valorant, Roblox)",
+    "language": "English",
+}
