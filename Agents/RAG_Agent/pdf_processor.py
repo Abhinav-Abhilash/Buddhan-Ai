@@ -14,7 +14,7 @@ import pdfplumber
 from langchain_core.documents import Document
 
 doc_path = "./Data/BOI.pdf"
-model = "llama3.1:8b"
+model = "qwen2.5:1.5b"
 
 # Local PDF file uploads
 if doc_path:

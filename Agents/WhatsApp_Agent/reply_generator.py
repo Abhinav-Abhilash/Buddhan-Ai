@@ -6,6 +6,10 @@ Generates human-like responses with dynamic length control and no AI language.
 from typing import Optional
 from Agents.WhatsApp_Agent.intent_analyzer import IntentAnalysis
 from Agents.WhatsApp_Agent.context_validator import ContextCoverage
+try:
+    from buddha_config import FAST_MODEL
+except ImportError:
+    FAST_MODEL = "qwen2.5:1.5b"
 
 
 class ReplyGenerator:
@@ -192,7 +196,7 @@ DO NOT:
 Generate ONLY the reply text:"""
 
             response = ollama.generate(
-                model="llama3.1:8b",
+                model=FAST_MODEL,
                 prompt=prompt,
                 options={
                     "temperature": 0.7,  # Moderate creativity

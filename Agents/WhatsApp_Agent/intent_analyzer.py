@@ -6,6 +6,10 @@ Analyzes incoming messages to understand recipient's intent, including farewell 
 import json
 from typing import Dict, Optional
 from dataclasses import dataclass
+try:
+    from buddha_config import FAST_MODEL
+except ImportError:
+    FAST_MODEL = "qwen2.5:1.5b"
 
 
 @dataclass
@@ -107,7 +111,7 @@ Output ONLY valid JSON:
 }}"""
 
             response = ollama.generate(
-                model="llama3.1:8b",
+                model=FAST_MODEL,
                 prompt=prompt,
                 options={
                     "temperature": 0.3,  # Lower temp for more consistent classification

@@ -33,9 +33,10 @@ try:
 except ImportError:
     OLLAMA_AVAILABLE = False
 
-from buddha_config import ASSISTANT_NAME, ADDRESS_AS, DEFAULT_LOCATION
+from buddha_config import ASSISTANT_NAME, ADDRESS_AS, DEFAULT_LOCATION, FAST_MODEL
 from Brain.intent_engine import IntentEngine, get_engine
 from Brain.intent_router import IntentRouter, get_router, process_command
+from Brain.llm_client import chat as llm_chat, has_cloud_provider
 from TextToSpeech.Fast_DF_TTS import speak
 from shared_state import ui_buddha_message
 
@@ -43,7 +44,7 @@ from shared_state import ui_buddha_message
 # ============================================================================
 # PRIMARY BRAIN CONFIGURATION
 # ============================================================================
-MODEL = "qwen3:4b"
+MODEL = FAST_MODEL
 
 SYSTEM_PROMPT = f"""You are {ASSISTANT_NAME} â€” a personal AI assistant who KNOWS the user personally.
 
@@ -255,13 +256,43 @@ class PrimaryBrain:
         if any(s in input_lower for s in search_signals):
             return True
         
-        # Media / apps
+        # Media / apps / desktop UI control
         media_signals = [
             "play ", "open ", "close ", "launch ",
             "stop ", "pause ", "next ", "previous ",
-            "mute", "unmute", "volume",
+            "mute", "unmute", "volume", "deafen",
+            "discord", "vc ", "voice channel", "spotify",
+            "google meet", "meet ", "zoom", "teams", "hang up", "leave call",
         ]
         if any(s in input_lower for s in media_signals):
+            return True
+
+        # Screen vision & UI highlight guidance
+        vision_ui_signals = [
+            "on my screen", "my screen", "this video about", "what video is this",
+            "what is this video", "what am i looking at", "read my screen",
+            "see my screen", "how do i ", "where is the ", "highlight ",
+            "click the ", "click on ",
+        ]
+        if any(s in input_lower for s in vision_ui_signals):
+            return True
+
+        # God's Eye spatial tracking (airspace, flights, ISS, Starlink)
+        spatial_signals = [
+            "airspace", "closest plane", "closest airplane", "nearest plane",
+            "nearest flight", "closest flight", "track iss", "space station",
+            "starlink", "satellite", "satellites", "god's eye", "gods eye",
+            "flights above",
+        ]
+        if any(s in input_lower for s in spatial_signals):
+            return True
+
+        # Android phone control (mobile-mcp / ADB)
+        phone_signals = [
+            "on my phone", "my phone", "android", "unlock phone",
+            "blinkit", "swiggy on phone", "phone screen",
+        ]
+        if any(s in input_lower for s in phone_signals):
             return True
         
         # Gmail / Calendar / Drive
@@ -1163,28 +1194,43 @@ class PrimaryBrain:
 
             def _call_llm():
                 try:
-                    llm_result[0] = ollama.chat(
-                        model=self.model,
-                        messages=messages,
-                        think=True,  # Separate thinking from content cleanly
-                        options={
+                    if has_cloud_provider():
+                        cloud_res = llm_chat(
+                            messages=messages,
+                            temperature=0.5,
+                            max_tokens=1500,
+                            thinking=False,
+                            allow_ollama_fallback=False,
+                        )
+                        if not cloud_res.error and cloud_res.content:
+                            llm_result[0] = cloud_res
+                            return
+                        print(f"[PrimaryBrain] Cloud LLM fallback: {cloud_res.error}")
+
+                    chat_kwargs = {
+                        "model": self.model,
+                        "messages": messages,
+                        "options": {
                             "temperature": 0.5,
                             "num_predict": 3000,  # Budget for thinking + response
                             "top_p": 0.9,
                             "repeat_penalty": 1.1,
-                        }
-                    )
+                        },
+                    }
+                    if "qwen3" in self.model.lower():
+                        chat_kwargs["think"] = True  # Separate thinking from content cleanly
+                    llm_result[0] = ollama.chat(**chat_kwargs)
                 except Exception as e:
                     llm_error[0] = e
 
             llm_thread = threading.Thread(target=_call_llm, daemon=True)
             llm_thread.start()
-            llm_thread.join(timeout=30)  # Max 30 seconds for LLM
+            llm_thread.join(timeout=300)  # Increased for CPU testing (was 30)
 
             llm_elapsed = _time.time() - t_llm
 
             if llm_thread.is_alive() or llm_error[0]:
-                # LLM timed out or errored â€” use proactive fallback
+                # LLM timed out or errored — use proactive fallback
                 if llm_thread.is_alive():
                     print(f"[PrimaryBrain] LLM timed out after {llm_elapsed:.1f}s, using fallback")
                 else:
@@ -1193,9 +1239,13 @@ class PrimaryBrain:
             else:
                 print(f"[PrimaryBrain] LLM response generated in {llm_elapsed:.1f}s")
                 response = llm_result[0]
-                # With think=True, content is cleanly separated from thinking
-                answer = (response.message.content or "").strip() if response else ""
-                thinking_len = len(getattr(response.message, 'thinking', '') or '') if response else 0
+                if hasattr(response, "content") and not hasattr(response, "message"):
+                    answer = (response.content or "").strip()
+                    thinking_len = len(getattr(response, "thinking", "") or "")
+                else:
+                    # With think=True, content is cleanly separated from thinking
+                    answer = (response.message.content or "").strip() if response else ""
+                    thinking_len = len(getattr(response.message, 'thinking', '') or '') if response else 0
                 print(f"[PrimaryBrain] Thinking: {thinking_len} chars, Content: {len(answer)} chars")
             
             # Sanitize for Windows console â€” replace non-ASCII with close equivalents

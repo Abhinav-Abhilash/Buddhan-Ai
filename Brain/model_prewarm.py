@@ -15,22 +15,14 @@ import sys
 import os
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from buddha_config import FAST_MODEL, DEEP_MODEL
 
 # Fix OLLAMA_HOST if pointing to server binding address
 if os.environ.get("OLLAMA_HOST", "").strip() in ("0.0.0.0", "0.0.0.0:11434"):
     os.environ["OLLAMA_HOST"] = "127.0.0.1:11434"
 
-# All models used anywhere in BUDDHA — must stay in sync with:
-#   Brain/intent_engine.py   → qwen3:4b   (IntentEngine.MODEL)
-#   Brain/task_queue.py      → qwen3:4b   (TaskDecomposer.MODEL)
-#   Brain/secondary_brain.py → llama3.1:8b (SecondaryBrain MODEL)
-#   Brain/Memory/            → qwen2.5:1.5b (MemoryClassifier + SmartRecall)
-#   Agents/WhatsApp_Agent/   → qwen3:4b   (independent instance)
-MODELS_TO_PREWARM = [
-    "qwen2.5:1.5b",    # Memory: Classifier + SmartRecall (tiny, fast)
-    "qwen3:4b",        # Primary: IntentEngine + TaskDecomposer + WhatsApp Agent
-    "llama3.1:8b",     # Secondary Brain
-]
+# Pre-warm configured models in order (FAST_MODEL last so it stays loaded if MAX_LOADED_MODELS=1)
+MODELS_TO_PREWARM = list(dict.fromkeys([DEEP_MODEL, FAST_MODEL]))
 
 # How long to wait between pinging each model (avoids VRAM spike)
 _STAGGER_SECONDS = 2.0

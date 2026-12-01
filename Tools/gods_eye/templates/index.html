@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BUDDHA — God's Eye Spatial Intelligence</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #04070d; color: #e2e8f0;
+      font-family: 'Segoe UI', Consolas, monospace;
+    }
+    #globe-wrap {
+      width: 100vw; height: 100vh;
+      transition: filter 0.45s ease;
+    }
+    body.tactical #globe-wrap {
+      filter: grayscale(100%) contrast(145%) brightness(92%) sepia(18%) hue-rotate(155deg);
+    }
+    .hud-top-left {
+      position: fixed; top: 18px; left: 20px; z-index: 20;
+      background: rgba(6, 12, 24, 0.82);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      border-radius: 10px; padding: 12px 16px;
+      backdrop-filter: blur(8px);
+      min-width: 290px;
+      box-shadow: 0 0 24px rgba(14, 165, 233, 0.16);
+    }
+    .hud-title {
+      font-size: 12px; letter-spacing: 2px; color: #38bdf8; font-weight: 700;
+      display: flex; align-items: center; gap: 8px;
+    }
+    .dot {
+      width: 8px; height: 8px; border-radius: 50%; background: #22c55e;
+      box-shadow: 0 0 8px #22c55e;
+    }
+    .hud-status {
+      margin-top: 6px; font-size: 14px; font-weight: 600; color: #f8fafc;
+    }
+    .hud-controls {
+      margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px;
+    }
+    .btn {
+      background: rgba(15, 23, 42, 0.9); color: #cbd5e1;
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      border-radius: 6px; padding: 5px 10px; font-size: 11px;
+      cursor: pointer; transition: all 0.2s;
+    }
+    .btn:hover, .btn.active {
+      background: rgba(14, 165, 233, 0.28); color: #ffffff;
+      border-color: #38bdf8;
+    }
+    .hud-telemetry {
+      position: fixed; top: 18px; right: 20px; z-index: 20;
+      background: rgba(6, 12, 24, 0.85);
+      border: 1px solid rgba(168, 85, 247, 0.55);
+      border-radius: 10px; padding: 14px 18px;
+      min-width: 260px; display: none;
+      backdrop-filter: blur(8px);
+    }
+    .hud-telemetry.visible { display: block; }
+    .tele-head { font-size: 11px; letter-spacing: 1.8px; color: #c084fc; margin-bottom: 6px; }
+    .tele-main { font-size: 18px; font-weight: 700; color: #ffffff; margin-bottom: 8px; }
+    .tele-grid { font-size: 12px; line-height: 1.65; color: #cbd5e1; }
+    .reticle {
+      position: fixed; inset: 0; pointer-events: none; z-index: 10;
+      background: radial-gradient(circle at center, transparent 62%, rgba(0, 0, 0, 0.45) 100%);
+    }
+  </style>
+  <script src="https://unpkg.com/globe.gl"></script>
+  <script src="https://unpkg.com/satellite.js/dist/satellite.min.js"></script>
+</head>
+<body>
+  <div id="globe-wrap"></div>
+  <div class="reticle"></div>
+
+  <div class="hud-top-left">
+    <div class="hud-title"><span class="dot"></span> ORACLE GRID // GOD'S EYE</div>
+    <div id="hud-status" class="hud-status">INITIALIZING...</div>
+    <div class="hud-controls">
+      <button class="btn" onclick="switchMode('airspace')">India Airspace</button>
+      <button class="btn" onclick="switchMode('closest')">Closest Plane</button>
+      <button class="btn" onclick="switchMode('iss')">Track ISS</button>
+      <button class="btn" onclick="switchMode('starlink')">Starlink</button>
+      <button class="btn" onclick="toggleFlir()">Tactical FLIR</button>
+    </div>
+  </div>
+
+  <div id="hud-telemetry" class="hud-telemetry">
+    <div id="tele-head" class="tele-head">TARGET LOCK</div>
+    <div id="tele-main" class="tele-main">--</div>
+    <div id="tele-grid" class="tele-grid"></div>
+  </div>
+
+  <script>
+    const wrap = document.getElementById("globe-wrap");
+    const globe = Globe()(wrap)
+      .globeImageUrl("https://unpkg.com/three-globe/example/img/earth-blue-marble.jpg")
+      .bumpImageUrl("https://unpkg.com/three-globe/example/img/earth-topology.png")
+      .backgroundImageUrl("https://unpkg.com/three-globe/example/img/night-sky.png")
+      .pointOfView({ lat: 20.59, lng: 78.96, altitude: 1.6 })
+      .pointLat("lat")
+      .pointLng("lng")
+      .pointColor("color")
+      .pointAltitude("alt")
+      .pointRadius("radius")
+      .pointLabel("label")
+      .pathsData([])
+      .pathPoints("points")
+      .pathPointLat(p => p[0])
+      .pathPointLng(p => p[1])
+      .pathPointAlt(p => p[2])
+      .pathColor(d => d.color || "#ef4444")
+      .pathStroke(2.2);
+
+    let lastVersion = -1;
+    let currentState = {};
+    let flirLocal = false;
+
+    function toggleFlir() {
+      flirLocal = !flirLocal;
+      document.body.classList.toggle("tactical", flirLocal);
+    }
+
+    function propagateTlePoints(tle1, tle2, minutesSpan = 95, stepMin = 2) {
+      if (!window.satellite || !tle1 || !tle2) return [];
+      const satrec = satellite.twoline2satrec(tle1, tle2);
+      const now = new Date();
+      const pts = [];
+      for (let m = -minutesSpan / 2; m <= minutesSpan / 2; m += stepMin) {
+        const t = new Date(now.getTime() + m * 60000);
+        const pv = satellite.propagate(satrec, t);
+        if (!pv.position) continue;
+        const gmst = satellite.gstime(t);
+        const gd = satellite.eciToGeodetic(pv.position, gmst);
+        pts.push([
+          satellite.degreesLat(gd.latitude),
+          satellite.degreesLong(gd.longitude),
+          Math.max(0.03, gd.height / 6371)
+        ]);
+      }
+      return pts;
+    }
+
+    function propagatePointNow(sat) {
+      if (!window.satellite) return null;
+      const satrec = satellite.twoline2satrec(sat.tle1, sat.tle2);
+      const now = new Date();
+      const pv = satellite.propagate(satrec, now);
+      if (!pv.position) return null;
+      const gmst = satellite.gstime(now);
+      const gd = satellite.eciToGeodetic(pv.position, gmst);
+      return {
+        lat: satellite.degreesLat(gd.latitude),
+        lng: satellite.degreesLong(gd.longitude),
+        alt: Math.max(0.05, gd.height / 6371),
+        altKm: Math.round(gd.height),
+        name: sat.name
+      };
+    }
+
+    function showTelemetry(head, title, lines) {
+      const box = document.getElementById("hud-telemetry");
+      document.getElementById("tele-head").textContent = head;
+      document.getElementById("tele-main").textContent = title;
+      document.getElementById("tele-grid").innerHTML = lines.join("<br>");
+      box.classList.add("visible");
+    }
+
+    function hideTelemetry() {
+      document.getElementById("hud-telemetry").classList.remove("visible");
+    }
+
+    async function renderMode(state, moveCamera = true) {
+      document.getElementById("hud-status").textContent = state.status_text || "LIVE";
+      flirLocal = Boolean(state.tactical);
+      document.body.classList.toggle("tactical", flirLocal);
+
+      if (moveCamera && state.center_lat !== undefined && state.center_lon !== undefined) {
+        globe.pointOfView({
+          lat: state.center_lat,
+          lng: state.center_lon,
+          altitude: state.altitude_view || 1.4
+        }, 1200);
+      }
+
+      if (state.mode === "airspace" || state.mode === "closest") {
+        const r = await fetch(`/api/flights?region=${encodeURIComponent(state.region || "india")}`);
+        const data = await r.json();
+        const focusCall = state.focus_flight ? state.focus_flight.callsign : null;
+
+        const pts = (data.flights || []).map(f => {
+          const isFocus = focusCall && f.callsign === focusCall;
+          return {
+            lat: f.lat,
+            lng: f.lon,
+            alt: Math.max(0.01, (f.alt_ft || 1000) / 800000),
+            radius: isFocus ? 0.45 : 0.2,
+            color: isFocus ? "#facc15" : "#38bdf8",
+            label: `<b>${f.callsign}</b> ${f.type || ""}<br>Alt: ${f.alt_ft} ft | Spd: ${Math.round(f.gs_kts)} kts<br>${f.dist_km} km ${f.bearing}`
+          };
+        });
+
+        // Draw heading line for focused aircraft
+        const paths = [];
+        if (state.focus_flight && state.focus_flight.lat !== undefined) {
+          const f = state.focus_flight;
+          const rad = (f.track || 0) * Math.PI / 180;
+          const dLat = Math.cos(rad) * 1.4;
+          const dLon = Math.sin(rad) * 1.4;
+          paths.push({
+            points: [
+              [f.lat, f.lon, 0.04],
+              [f.lat + dLat, f.lon + dLon, 0.04]
+            ],
+            color: "#facc15"
+          });
+          showTelemetry("AIRCRAFT LOCK-ON", f.callsign || "UNKNOWN", [
+            `Type: ${f.type || "N/A"}`,
+            `Distance: ${f.dist_km} km ${f.bearing}`,
+            `Altitude: ${f.alt_ft} ft`,
+            `Speed: ${Math.round(f.gs_kts || 0)} kts | Hdg: ${Math.round(f.track || 0)}°`
+          ]);
+        } else {
+          hideTelemetry();
+        }
+        globe.pointsData(pts).pathsData(paths);
+      } else if (state.mode === "iss") {
+        const r = await fetch("/api/iss");
+        const iss = await r.json();
+        const pts = [{
+          lat: iss.lat,
+          lng: iss.lon,
+          alt: Math.max(0.06, (iss.alt_km || 420) / 6371),
+          radius: 0.65,
+          color: "#f43f5e",
+          label: `<b>ISS (ZARYA)</b><br>Alt: ${iss.alt_km} km<br>Vel: ${iss.velocity_kmh} km/h`
+        }];
+        const paths = [];
+        if (iss.tle && iss.tle.length >= 3) {
+          const orbit = propagateTlePoints(iss.tle[1], iss.tle[2], 95, 2);
+          if (orbit.length) paths.push({ points: orbit, color: "#38bdf8" });
+        }
+        globe.pointsData(pts).pathsData(paths);
+        showTelemetry("ORBITAL TRACKING", "ISS (ZARYA)", [
+          `Lat / Lon: ${iss.lat.toFixed(2)}, ${iss.lon.toFixed(2)}`,
+          `Altitude: ${iss.alt_km} km`,
+          `Velocity: ${iss.velocity_kmh} km/h`
+        ]);
+      } else if (state.mode === "starlink") {
+        const r = await fetch("/api/starlink?limit=350");
+        const data = await r.json();
+        const pts = [];
+        for (const sat of (data.satellites || [])) {
+          const pos = propagatePointNow(sat);
+          if (pos) {
+            pts.push({
+              lat: pos.lat,
+              lng: pos.lng,
+              alt: pos.alt,
+              radius: 0.22,
+              color: "#a855f7",
+              label: `<b>${pos.name}</b><br>Alt: ${pos.altKm} km`
+            });
+          }
+        }
+        globe.pointsData(pts).pathsData([]);
+        showTelemetry("CONSTELLATION", "STARLINK MESH", [
+          `Active Plotted: ${pts.length} satellites`,
+          `Data Source: CelesTrak GP/TLE`
+        ]);
+      }
+    }
+
+    async function switchMode(mode) {
+      if (mode === "airspace") {
+        currentState = { mode: "airspace", region: "india", center_lat: 20.59, center_lon: 78.96, altitude_view: 1.5, tactical: false, status_text: "AIRSPACE: INDIA" };
+        await renderMode(currentState, true);
+      } else if (mode === "closest") {
+        const r = await fetch("/api/flights?region=kochi");
+        const d = await r.json();
+        const sorted = (d.flights || []).slice().sort((a, b) => a.dist_km - b.dist_km);
+        const top = sorted[0];
+        if (top) {
+          currentState = { mode: "closest", region: "kochi", center_lat: top.lat, center_lon: top.lon, altitude_view: 0.38, tactical: true, focus_flight: top, status_text: `LOCK ON: ${top.callsign} (${top.dist_km} KM)` };
+          await renderMode(currentState, true);
+        }
+      } else if (mode === "iss") {
+        const r = await fetch("/api/iss");
+        const iss = await r.json();
+        currentState = { mode: "iss", center_lat: iss.lat, center_lon: iss.lon, altitude_view: 1.75, tactical: false, status_text: "ISS LIVE ORBIT" };
+        await renderMode(currentState, true);
+      } else if (mode === "starlink") {
+        currentState = { mode: "starlink", center_lat: 20.0, center_lon: 78.0, altitude_view: 2.35, tactical: false, status_text: "STARLINK CONSTELLATION" };
+        await renderMode(currentState, true);
+      }
+    }
+
+    async function poll() {
+      try {
+        const r = await fetch("/api/state");
+        const state = await r.json();
+        if (state.version !== lastVersion) {
+          lastVersion = state.version;
+          currentState = state;
+          await renderMode(state, true);
+        }
+      } catch (e) {}
+    }
+
+    poll();
+    setInterval(poll, 2000);
+    setInterval(() => {
+      if (currentState && currentState.mode) renderMode(currentState, false);
+    }, 10000);
+  </script>
+</body>
+</html>

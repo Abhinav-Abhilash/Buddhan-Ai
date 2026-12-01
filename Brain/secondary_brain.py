@@ -30,7 +30,8 @@ try:
 except ImportError:
     OLLAMA_AVAILABLE = False
 
-from buddha_config import ASSISTANT_NAME, ADDRESS_AS
+from buddha_config import ASSISTANT_NAME, ADDRESS_AS, DEEP_MODEL
+from Brain.llm_client import generate as llm_generate, has_cloud_provider
 from TextToSpeech.Fast_DF_TTS import speak
 from shared_state import ui_buddha_message
 
@@ -38,7 +39,7 @@ from shared_state import ui_buddha_message
 # ============================================================================
 # SECONDARY BRAIN CONFIGURATION
 # ============================================================================
-MODEL = "llama3.1:8b"
+MODEL = DEEP_MODEL
 
 SYSTEM_PROMPT = f"""You are {ASSISTANT_NAME}'s Deep Thinker â€” the analytical mind behind a personal voice assistant.
 
@@ -155,9 +156,14 @@ class SecondaryBrain:
         return self._controls
 
     def is_available(self) -> bool:
-        """Check if llama3.1:8b is available in Ollama."""
+        """Check if cloud LLM or Ollama deep model is available."""
         if self._available is not None:
             return self._available
+
+        if has_cloud_provider():
+            self._available = True
+            print("[SecondaryBrain] [OK] Cloud LLM available")
+            return True
 
         if not OLLAMA_AVAILABLE:
             self._available = False
@@ -240,19 +246,33 @@ class SecondaryBrain:
                 prompt += f"CONTEXT FROM MEMORY:\n{context}\n\n"
             prompt += f"USER REQUEST:\n{user_input}\n\nYour response:"
 
-            # Generate with llama3.1:8b
-            response = ollama.generate(
-                model=self.model,
-                prompt=prompt,
-                options={
-                    "temperature": 0.6,
-                    "num_predict": 1000,
-                    "top_p": 0.9,
-                    "repeat_penalty": 1.1,
-                }
-            )
+            answer = ""
+            if has_cloud_provider():
+                cloud_res = llm_generate(
+                    prompt,
+                    temperature=0.6,
+                    max_tokens=1000,
+                    thinking=True,
+                    allow_ollama_fallback=False,
+                )
+                if not cloud_res.error and cloud_res.content:
+                    answer = cloud_res.content.strip()
+                else:
+                    print(f"[SecondaryBrain] Cloud fallback: {cloud_res.error}")
 
-            answer = response.get("response", "").strip()
+            if not answer:
+                # Generate with local Ollama model
+                response = ollama.generate(
+                    model=self.model,
+                    prompt=prompt,
+                    options={
+                        "temperature": 0.6,
+                        "num_predict": 1000,
+                        "top_p": 0.9,
+                        "repeat_penalty": 1.1,
+                    }
+                )
+                answer = response.get("response", "").strip()
             if not answer:
                 answer = f"I couldn't generate a good answer for that, {ADDRESS_AS}. Could you rephrase?"
 

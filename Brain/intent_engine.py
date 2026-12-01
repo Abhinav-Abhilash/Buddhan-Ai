@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 # Add parent directory for imports
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from buddha_config import ASSISTANT_NAME, ADDRESS_AS
+from buddha_config import ASSISTANT_NAME, ADDRESS_AS, FAST_MODEL
 
 # Fix: OLLAMA_HOST=0.0.0.0 is valid for server binding but NOT for client connections.
 # Override to 127.0.0.1 so the Python ollama client can actually connect.
@@ -27,6 +27,7 @@ except ImportError:
     print("[IntentEngine] Warning: ollama package not installed. Run: pip install ollama")
 
 from Brain.prompts import get_intent_prompt, get_query_prompt, get_clarification_prompt
+from Brain.llm_client import chat as llm_chat, generate as llm_generate, has_cloud_provider
 
 
 @dataclass
@@ -48,7 +49,8 @@ class IntentResult:
                           "AUTOMATION_OBSIDIAN", "QUERY_WEATHER", "RESEARCH", "FIND_CLAUDE",
                           "QUERY_YOUTUBE", "GOOGLE_WORKSPACE", "GOOGLE_GMAIL", 
                           "GOOGLE_CALENDAR", "GOOGLE_DRIVE", "GOOGLE_SHEETS",
-                          "WEB_SEARCH", "IMAGE_SEARCH", "GITHUB_SEARCH", "BROWSER_AUTOMATION"]
+                          "WEB_SEARCH", "IMAGE_SEARCH", "GITHUB_SEARCH", "BROWSER_AUTOMATION",
+                          "SCREEN_VISION", "UI_CONTROL", "SPATIAL_TRACKING", "PHONE_CONTROL"]
         return self.intent in action_intents and self.tool is not None
 
     
@@ -79,7 +81,7 @@ class IntentEngine:
       3. chat() fallback with _clean_response()
     """
     
-    MODEL = "qwen3:4b"  # Single model for everything
+    MODEL = FAST_MODEL  # Single fast model for everything
     TEMPERATURE = 0.2    # Low temperature for deterministic classification
     CONFIDENCE_THRESHOLD = 0.7
     
@@ -223,6 +225,21 @@ class IntentEngine:
         2. Extract quoted final answer from thinking field
         3. ollama.chat() fallback with _clean_response()
         """
+        # Stage 0: Fast cloud free-tier LLM (Gemini / OpenRouter) when configured
+        if has_cloud_provider():
+            try:
+                cloud_resp = llm_generate(
+                    prompt,
+                    temperature=temperature,
+                    max_tokens=max(250, max_tokens),
+                    thinking=False,
+                    allow_ollama_fallback=False,
+                )
+                if not cloud_resp.error and cloud_resp.content:
+                    return self._clean_response(cloud_resp.content)
+            except Exception as e:
+                print(f"[IntentEngine] Cloud generate fallback: {e}")
+
         # Stage 1: generate() — thinking goes to thinking field, answer to response
         try:
             resp = ollama.generate(
@@ -260,15 +277,17 @@ class IntentEngine:
             system_msg = parts[0] if len(parts) > 1 else f"You are {ASSISTANT_NAME}, a loyal and humble assistant."
             user_msg = parts[1] if len(parts) > 1 else prompt
             
-            resp = ollama.chat(
-                model=self.model,
-                messages=[
+            chat_kwargs = {
+                "model": self.model,
+                "messages": [
                     {"role": "system", "content": system_msg},
                     {"role": "user", "content": user_msg}
                 ],
-                think=False,
-                options={"temperature": temperature, "num_predict": 500}
-            )
+                "options": {"temperature": temperature, "num_predict": 500}
+            }
+            if "qwen3" in self.model.lower():
+                chat_kwargs["think"] = False
+            resp = ollama.chat(**chat_kwargs)
             
             content = resp.get("message", {}).get("content", "") if isinstance(resp, dict) else resp.message.content
             cleaned = self._clean_response(content.strip())
@@ -320,7 +339,9 @@ class IntentEngine:
         self._connection_ok = False
     
     def is_available(self) -> bool:
-        """Check if Ollama is available and the model is loaded."""
+        """Check if cloud LLM or Ollama is available."""
+        if has_cloud_provider():
+            return True
         if not self._ollama_available:
             return False
         
@@ -408,7 +429,21 @@ class IntentEngine:
         try:
             # Build the prompt
             prompt = get_intent_prompt(user_input)
-            
+
+            # Fast cloud classification (Gemini / OpenRouter) when configured
+            if has_cloud_provider():
+                cloud_resp = llm_generate(
+                    prompt,
+                    temperature=self.TEMPERATURE,
+                    max_tokens=800,
+                    json_mode=True,
+                    thinking=False,
+                    allow_ollama_fallback=False,
+                )
+                if not cloud_resp.error and cloud_resp.content:
+                    return self._parse_response(cloud_resp.content, user_input)
+                print(f"[IntentEngine] Cloud classify fallback: {cloud_resp.error}")
+
             # Call Ollama with JSON format enforcement
             response = ollama.generate(
                 model=self.model,
@@ -416,7 +451,8 @@ class IntentEngine:
                 format="json",  # FORCE JSON OUTPUT - critical for parsing!
                 options={
                     "temperature": self.TEMPERATURE,
-                    "num_predict": 2500,  # Enough for qwen3 thinking + full JSON
+                    "num_ctx": 6144,      # Fit full INTENT_SYSTEM_PROMPT (~4.2k tokens) without truncation
+                    "num_predict": 1000,
                 }
             )
             

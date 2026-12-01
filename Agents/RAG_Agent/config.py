@@ -11,7 +11,12 @@ AGENT_NAME = "RAG Agent"
 # ============================================================================
 # LLM CONFIGURATION
 # ============================================================================
-MODEL_NAME = "qwen3:4b"
+try:
+    from buddha_config import FAST_MODEL
+except ImportError:
+    FAST_MODEL = "qwen2.5:1.5b"
+
+MODEL_NAME = FAST_MODEL
 
 OLLAMA_OPTIONS = {
     "temperature": 0.15,

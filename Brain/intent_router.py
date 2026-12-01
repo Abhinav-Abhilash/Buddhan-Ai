@@ -219,6 +219,7 @@ class IntentRouter:
         "AUTOMATION_WHATSAPP_CHAT": "whatsapp",
         "BROWSER_AUTOMATION": "browser",
         "RESEARCH": "rag",
+        "PHONE_CONTROL": "phone",
     }
 
     def _handle_action(self, result: IntentResult, user_input: str) -> Dict[str, Any]:
@@ -356,6 +357,20 @@ class IntentRouter:
                     "response": tool_result,  # For chained task output extraction
                 }
 
+            elif tool_name in ["analyze_screen", "mic_control", "guide_ui", "click_ui", "gods_eye"]:
+                response = tool_result if isinstance(tool_result, str) else str(tool_result)
+                speak_async(response)
+                if len(response) > 90:
+                    show_results_in_popup(tool_name.replace("_", " ").title(), response)
+                return {
+                    "status": "success",
+                    "intent": result.intent,
+                    "tool": tool_name,
+                    "params": params,
+                    "result": tool_result,
+                    "response": response,
+                }
+
             
             return {
                 "status": "success",
@@ -406,6 +421,9 @@ class IntentRouter:
             elif agent_type == "rag":
                 from Agents.RAG_Agent.agent import get_rag_agent
                 agent = get_rag_agent()
+            elif agent_type == "phone":
+                from Agents.Phone_Agent.agent import get_phone_agent
+                agent = get_phone_agent()
             else:
                 return {"status": "error", "intent": result.intent, "error": f"Unknown agent: {agent_type}"}
 

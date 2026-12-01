@@ -11,7 +11,12 @@ AGENT_NAME = "WhatsApp Agent"
 # ============================================================================
 # LLM CONFIGURATION
 # ============================================================================
-MODEL_NAME = "qwen3:4b"
+try:
+    from buddha_config import FAST_MODEL
+except ImportError:
+    FAST_MODEL = "qwen2.5:1.5b"
+
+MODEL_NAME = FAST_MODEL
 
 # Custom Ollama settings — mirrors qwen3:8b Brain quality settings
 # This qwen3:4b instance is INDEPENDENT from the Brain's LLM

@@ -13,7 +13,7 @@ import re
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
-from buddha_config import ADDRESS_AS
+from buddha_config import ADDRESS_AS, FAST_MODEL
 from Agents.base_agent import BaseAgent
 from Agents.WhatsApp_Agent import config
 
@@ -372,7 +372,7 @@ Output ONLY the message text, nothing else.
                 def _fast_compose():
                     try:
                         resp = _ollama.chat(
-                            model="qwen3:4b",
+                            model=FAST_MODEL,
                             messages=[
                                 {"role": "system", "content": "You compose short WhatsApp messages. Output ONLY the message text."},
                                 {"role": "user", "content": prompt},

@@ -14,6 +14,7 @@ import os
 import re
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from buddha_config import FAST_MODEL
 
 try:
     import ollama
@@ -44,7 +45,7 @@ class BaseAgent:
 
     def _load_config(self):
         """Load LLM config. Override in subclass or set via config.py."""
-        self.model = "qwen3:4b"
+        self.model = FAST_MODEL
         self.system_prompt = "You are a BUDDHA agent."
         self.ollama_options = {
             "temperature": 0.15,

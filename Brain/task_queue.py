@@ -44,6 +44,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed, Future
 import sys
 import os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from buddha_config import FAST_MODEL
+from Brain.llm_client import chat as llm_chat, has_cloud_provider
 
 
 # ============================================================================
@@ -279,7 +281,7 @@ class TaskDecomposer:
     Single-task inputs are detected quickly and bypass LLM decomposition.
     """
     
-    MODEL = "qwen3:4b"
+    MODEL = FAST_MODEL
     
     DECOMPOSE_PROMPT = """You are a task decomposer for a voice assistant. Split user requests into separate tasks.
 
@@ -349,7 +351,11 @@ Output: {"task_count": 2, "is_chained": true, "tasks": [{"text": "search for AI 
         self._available = None
     
     def is_available(self) -> bool:
-        """Check if Ollama is available for decomposition (with 5s timeout)."""
+        """Check if cloud LLM or Ollama is available for decomposition (with 5s timeout)."""
+        if has_cloud_provider():
+            self._available = True
+            return True
+
         if self._available is not None:
             return self._available
         
@@ -591,20 +597,37 @@ Output: {"task_count": 2, "is_chained": true, "tasks": [{"text": "search for AI 
         
         def _call_llm():
             try:
+                msgs = [
+                    {"role": "system", "content": self.DECOMPOSE_PROMPT},
+                    {"role": "user", "content": user_input}
+                ]
+                if has_cloud_provider():
+                    cloud_res = llm_chat(
+                        messages=msgs,
+                        temperature=0.1,
+                        max_tokens=800,
+                        json_mode=True,
+                        thinking=False,
+                        allow_ollama_fallback=False,
+                    )
+                    if not cloud_res.error and cloud_res.content:
+                        result_container[0] = cloud_res
+                        return
+                    _safe_print(f"[TaskDecomposer] Cloud fallback: {cloud_res.error}")
+
                 import ollama
-                response = ollama.chat(
-                    model=self.MODEL,
-                    messages=[
-                        {"role": "system", "content": self.DECOMPOSE_PROMPT},
-                        {"role": "user", "content": user_input}
-                    ],
-                    think=True,   # Let model reason, content has clean JSON
-                    format="json",
-                    options={
+                chat_kwargs = {
+                    "model": self.MODEL,
+                    "messages": msgs,
+                    "format": "json",
+                    "options": {
                         "temperature": 0.1,
                         "num_predict": 3000,  # Budget for thinking + JSON
                     }
-                )
+                }
+                if "qwen3" in self.MODEL.lower():
+                    chat_kwargs["think"] = True   # Let qwen3 reason, content has clean JSON
+                response = ollama.chat(**chat_kwargs)
                 result_container[0] = response
             except Exception as e:
                 error_container[0] = e
@@ -626,8 +649,11 @@ Output: {"task_count": 2, "is_chained": true, "tasks": [{"text": "search for AI 
             return None
         
         try:
-            # With think=True, content is cleanly separated from thinking
-            raw = (response.message.content or "").strip() if response else ""
+            if hasattr(response, "content") and not hasattr(response, "message"):
+                raw = (response.content or "").strip()
+            else:
+                # With think=True, content is cleanly separated from thinking
+                raw = (response.message.content or "").strip() if response else ""
             # Safety: also strip any residual think tags
             raw = re.sub(r'<think>.*?</think>', '', raw, flags=re.DOTALL).strip()
             
@@ -819,7 +845,7 @@ class TaskExecutor:
     """
     
     MAX_WORKERS = 4
-    TASK_TIMEOUT = 90  # seconds
+    TASK_TIMEOUT = 360  # seconds (increased for CPU testing, was 90)
     
     def __init__(self, execute_fn: Callable[[str], Dict[str, Any]]):
         """

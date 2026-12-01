@@ -1,429 +1,306 @@
-# 🤖 Buddha — Your Local AI Assistant
+# Buddha — Hybrid Cloud + Local-First AI Voice Assistant
 
-> A modular local-first AI assistant that combines voice control, messaging automation, local LLM reasoning, and Google Workspace actions.
+A modular personal AI assistant for Windows built with wake-word voice control (`"hey buddha"`), **Google Gemini / OpenRouter cloud free-tier inference** with **local Ollama fallback**, multimodal **screen vision**, **Windows UI Automation (`uiautomation`)**, a **PyQt6 click-through guidance overlay**, a **God's Eye 3D airspace & satellite tracker**, **Android phone control (`mobile-mcp` + ADB)**, Telegram messaging, and multi-agent automations (WhatsApp Web, Playwright browser automation, document RAG, n8n webhooks, and Google Workspace).
 
-## ✨ Features
-- Voice assistant runtime with wake-word flow (`"hey buddha"`), STT, and TTS.
-- Local LLM execution via Ollama (primary + secondary brain routing).
-- Telegram bot interface for text-first assistant control.
-- WhatsApp automation agent (message draft/send + chat loop modes).
-- Browser automation agent (Playwright-powered actions).
-- RAG agent for document Q&A.
-- Google Workspace bridge (Gmail, Drive, Docs, Calendar, Sheets, Tasks) via Apps Script.
-- n8n webhook bridge for orchestration workflows.
-- Tool system for weather, app/web launch, laptop controls, and utility automations.
-- Active window detection - Know what app/website you're viewing (local-only, not logged remotely).
-- Memory system with SQLite default and optional PostgreSQL backend.
-- MCP client scaffolding for tools like DuckDuckGo/GitHub/Obsidian.
-- Dockerfile + docker-compose support for containerized runs.
+---
+
+## Features
+
+- **Hybrid Cloud + Local Multi-Brain Routing** (`Brain/`):
+  - **Unified LLM Client** (`Brain/llm_client.py`): Uses **Google Gemini API** (`gemini-flash-lite-latest`, `gemini-3-flash-preview`) or **OpenRouter** when configured (~1–2s response/classification) and automatically falls back to local **Ollama** (`qwen2.5:1.5b` / `qwen3:4b` / `llama3.1:8b`) when offline or unconfigured.
+  - **Primary Brain** (`Brain/primary_brain.py`): Fast conversational router with proactive weather & calendar intelligence.
+  - **Intent Engine & Router** (`Brain/intent_engine.py`, `Brain/intent_router.py`): Structured JSON intent classification (`Brain/prompts.py`) dispatched across 35+ tools and agents.
+  - **Secondary Brain** (`Brain/secondary_brain.py`): Deep reasoning/planning escalation (`DEEP_MODEL`).
+  - **Multi-Task Queue & Model Pre-warmer** (`Brain/task_queue.py`, `Brain/model_prewarm.py`): Decomposes chained/parallel commands and pre-warms local Ollama models.
+- **Wake-Word Voice Pipeline** (`SpeechToText/`, `TextToSpeech/`):
+  - Listens for `"hey buddha"` (plus editable transcription variants in `buddha_config.py`), supports `"buddha stop"` mid-execution interruption, and speaks via **Edge TTS** (`TextToSpeech/Fast_DF_TTS.py`) with per-app adaptive audio ducking (`Laptop_Controls/adaptive_volume.py`).
+- **Multimodal Screen Vision** (`Tools/screen_vision.py`):
+  - Captures screen/window frames (`mss` / `ImageGrab`) + active window metadata (`Tools/Simple_Automations/active_window.py`) to answer *"what's on my screen?"* or *"what is this video about?"* (`analyze_screen`).
+- **Windows UI Automation & App-Scoped Mic Control** (`Tools/desktop_uia.py`, `Tools/Simple_Automations/Play_Music_spotify.py`):
+  - Per-monitor DPI awareness (`SetProcessDpiAwareness(2)`) and reliable window focusing (`AttachThreadInput`).
+  - **App-Scoped Call/Mic Control** (`mic_control`): Supports **Discord** (`mute`/`unmute`/`deafen`/`disconnect` via UIA, cropped Vision icon check, or `Ctrl+Shift+M`/`D`), **Google Meet** (`Turn off/on microphone` UIA, Vision, or `Ctrl+D`), **WhatsApp calls**, **Zoom** (`Alt+A`), **Teams** (`Ctrl+Shift+M`), plus explicit Windows `system` (`pycaw`) mute only when requested so BUDDHA stays able to hear voice commands.
+  - **Spotify Play Clicker**: Opens `spotify:search:<query>`, locates and clicks the actual search result **Play** button (or matching track row) via deep UIA, cropped Gemini Vision, and offline Spotify-green pixel-cluster fallback.
+- **PyQt6 Click-Through UI Highlight Overlay** (`UI/ui_highlight_overlay.py`):
+  - Finds on-screen controls (`guide_ui` via UIA coordinates or Gemini Vision bounding boxes) for questions like *"how do I export this?"* and draws a pulsing purple highlight box + floating instruction tooltip over the exact control without blocking mouse clicks.
+- **God's Eye 3D Spatial Intelligence Dashboard** (`Tools/gods_eye/`):
+  - Local Flask server (`http://127.0.0.1:5055`) + interactive **Globe.gl / `satellite.js`** 3D Earth HUD:
+    - Live commercial airspace traffic (`adsb.lol`) over India or other regions (*"show me the airspace above India"*).
+    - Haversine closest-aircraft lock-on with spoken distance/bearing/altitude telemetry and **Tactical FLIR** monochrome radar mode (*"closest airplane from my place"*).
+    - Live **ISS** telemetry & orbital arc (`wheretheiss.at` + CelesTrak TLE) (*"track international space station"*).
+    - Live **Starlink** satellite constellation plotting with persistent 2-hour cache (`tle.ivanstanojevic.me` + CelesTrak) (*"show me all the satellites of starlink"*).
+- **Hands-Free Android Control via `mobile-mcp` + ADB** (`Tools/MCP/mobile_mcp_bridge.py`, `Agents/Phone_Agent/`):
+  - Connects directly to `@mobilenext/mobile-mcp` over Node.js stdio MCP + Android Wireless/USB **ADB**, running a multi-step LLM action loop with a confirmation gate before checkout, PIN/UPI, or destructive actions.
+- **Specialized Agents** (`Agents/`):
+  - **WhatsApp Agent** (`Agents/WhatsApp_Agent/`): Playwright-based WhatsApp Web message drafting and reply/chat automation.
+  - **Browser Agent** (`Agents/Browser_Agent/`): Playwright MCP browser automation.
+  - **RAG Agent** (`Agents/RAG_Agent/`): Local PDF & document Q&A.
+  - **Phone Agent** (`Agents/Phone_Agent/`): Android UI automation via `mobile-mcp`.
+- **Bridges & UI**:
+  - **PyQt6 UI** (`UI/voice_popup.py`, `UI/jarvis_ui.py`, `UI/ui_highlight_overlay.py`).
+  - **Telegram Bot** (`telegram_bot.py`): Full text mirror of the voice brain pipeline.
+  - **Google Workspace Bridge** (`apps_script/buddha_bridge.gs` + `Brain/google_workspace_client.py`): Gmail, Drive, Calendar, and Sheets via Google Apps Script.
+  - **n8n Webhook Bridge** (`Automations/Webhooks/n8n_bridge.py`): Flask webhook server exposing `/webhook/buddha-brain`, `/webhook/buddha-response`, and `/health`.
+  - **MCP & Obsidian Tools** (`Tools/MCP/`, `Tools/obsidian_integration.py`): DuckDuckGo web search, GitHub repo lookup, and Markdown note creation.
+
+---
 
 ## Architecture Overview
 
 ```text
-User (Voice / Telegram / WhatsApp)
-          |
-          v
-   Buddha.py Runtime
-          |
-          v
-  Primary/Secondary Brain Router
-          |
-   +------+------+-----------------------------+
-   |             |                             |
-   v             v                             v
-WhatsApp Agent  Browser Agent               RAG Agent
-   |             |                             |
-   +-------------+-----------------------------+
-                     |
-                     v
-            Tools / Automations Layer
-                     |
-         +-----------+---------------------------+
-         |                                       |
-         v                                       v
-   Ollama Local LLM                       External Bridges
-(qwen / mistral / others)          (Google Apps Script, n8n, MCP)
-                     |
-                     v
-                Final Response
+  Voice ("hey buddha") / input.txt / Telegram Bot / n8n Webhook
+                              |
+                              v
+                          Buddha.py  (Per-Monitor DPI Aware)
+                              |
+                              v
+              Automations/Automation_Brain.py
+                |                       |
+                v                       v
+        Fast Rule Handlers      Brain/task_queue.py
+                                        |
+                                        v
+            Brain/primary_brain.py  <-- Brain/llm_client.py (Gemini / OpenRouter / Ollama)
+               |            |                  |
+               v            v                  v
+         IntentRouter  SecondaryBrain    Tools & Agents
+                                         (Desktop UIA, Screen Vision, PyQt6 Overlay,
+                                          God's Eye 3D, Phone mobile-mcp, WhatsApp,
+                                          Browser, RAG, Google Workspace, MCP)
 ```
 
-## 📋 Prerequisites
-- OS:
-  - Windows 10/11 (recommended for this repo as-is)
-  - Linux/macOS supported with dependency adjustments
-  - WSL2 optional on Windows if you prefer Linux tooling
-- Python 3.10+
-- Docker Desktop + Docker Compose plugin
-- Ollama
-- Node.js (optional, useful for MCP/browser tooling ecosystems)
-- Google account with access to the Workspace services you want
-- Telegram account (for bot setup)
-- WhatsApp account (WhatsApp Web automation is built-in)
-- WhatsApp Business API (optional only if you extend to Cloud API tokens)
+---
 
-## 🚀 Installation & Setup
+## Prerequisites & Hardware Notes
 
-### Step 1 — Clone the Repository
+- **OS**: Windows 10 / 11 (recommended — `pywin32`, `uiautomation`, `pycaw`, `wmi`, and `winotify` target Windows).
+- **Python**: Python 3.10+ (tested on Python 3.12).
+- **LLM Options**:
+  - **Cloud Free Tier (Recommended for ~1–2s latency + Vision)**: Set `GEMINI_API_KEY` (Google AI Studio) or `OPENROUTER_API_KEY` in `.env`.
+  - **Local Ollama Fallback**: Install Ollama (`http://localhost:11434`). On CPU-only or <8 GB VRAM systems, `FAST_MODEL` and `DEEP_MODEL` default to `qwen2.5:1.5b` (customizable via `BUDDHA_FAST_MODEL` / `BUDDHA_DEEP_MODEL`). On 12 GB+ VRAM GPUs, you can use `qwen3:4b` and `llama3.1:8b`.
+- **Android Control (Optional)**: Node.js (`npx` tested on v22+) + Android SDK Platform-Tools (`adb.exe`) with USB/Wireless Debugging enabled on your Android phone.
+- **Audio tip**: Use **headphones** during voice sessions so speaker/TTS output does not re-trigger the microphone.
+
+---
+
+## Installation & Setup
+
+### 1. Clone the repository
+
 ```bash
-git clone <MY_REPO_URL>
-cd buddha
+git clone https://github.com/Abhinav-Abhilash/Buddhan-Ai.git
+cd Buddhan-Ai
 ```
 
-### Step 2 — Install Ollama & Pull a Model
+### 2. Create a virtual environment and install dependencies
 
-Linux/macOS:
-```bash
-# Install Ollama
-curl -fsSL https://ollama.com/install.sh | sh
-
-# Pull model(s)
-ollama pull qwen3:4b
-ollama pull qwen2.5:1.5b
-# optional fallback
-ollama pull mistral
-
-# Start Ollama server
-ollama serve
-```
-
-Windows (PowerShell):
 ```powershell
-# Install with winget
-winget install Ollama.Ollama
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+pip install SpeechRecognition edge-tts pygame PyQt6 win10toast python-telegram-bot flask playwright uiautomation mss pycaw comtypes mcp openai
+```
 
-# Pull model(s)
-ollama pull qwen3:4b
+*(If you use Playwright Browser or WhatsApp Web automation, install Chromium once:)*
+
+```powershell
+playwright install chromium
+```
+
+### 3. Pull local Ollama fallback models (Optional if using Gemini/OpenRouter)
+
+Install Ollama from [ollama.com](https://ollama.com) (or `winget install Ollama.Ollama`), start the server (`ollama serve`), and pull the models:
+
+```powershell
 ollama pull qwen2.5:1.5b
-ollama pull mistral
-
-# Start Ollama server
-ollama serve
+ollama pull qwen3:4b
+ollama pull llama3.1:8b
 ```
 
-### Step 3 — Install Docker & Docker Compose
-- Official docs: https://docs.docker.com/get-docker/
+Optional Ollama environment variables (useful for custom drives or tight RAM/VRAM):
+- `OLLAMA_MODELS`: Custom folder path for downloaded model weights (e.g., `E:\Ollama\models`).
+- `OLLAMA_KEEP_ALIVE`: Keep loaded models warm (e.g., `30m`).
+- `OLLAMA_MAX_LOADED_MODELS`: Limit concurrent loaded models (e.g., `1`) to prevent memory pressure.
 
-Windows (recommended):
-- Install Docker Desktop from official docs.
-- Ensure WSL2 backend is enabled (if prompted).
+### 4. Configure environment variables
 
-Quick check:
-```bash
-docker --version
-docker compose version
+```powershell
+Copy-Item .env.example .env
 ```
 
-### Step 4 — Set Up Environment Variables
-```bash
-cp .env.example .env
-# Now open .env and fill in your values
-```
+Edit `.env` with the integrations you want to enable:
 
-| Variable | Description | Where to get it |
+| Variable | Purpose | Required? |
 |---|---|---|
-| TELEGRAM_BOT_TOKEN | Telegram bot token used by telegram_bot.py | @BotFather on Telegram |
-| APPS_SCRIPT_URL | Deployed Google Apps Script Web App URL | script.google.com deployment panel |
-| GEMINI_API_KEY | Optional Gemini API key for future fallback/extension | aistudio.google.com |
-| GOOGLE_API_KEY | Optional Google API key for custom integrations | Google Cloud Console |
-| WHATSAPP_TOKEN | Optional WhatsApp Business API token | Meta Developer Portal |
-| WHATSAPP_PHONE_NUMBER_ID | Optional Cloud API phone number id | Meta Developer Portal |
-| WHATSAPP_BUSINESS_ACCOUNT_ID | Optional WABA id | Meta Developer Portal |
-| PG_HOST | PostgreSQL host (optional memory backend) | Your DB host |
-| PG_PORT | PostgreSQL port | Your DB config |
-| PG_DATABASE | PostgreSQL database name | Your DB config |
-| PG_USER | PostgreSQL username | Your DB config |
-| PG_PASSWORD | PostgreSQL password | Your DB config |
-| N8N_BASE_URL | n8n base URL if you run webhook bridge flows | Your n8n deployment |
-| OLLAMA_HOST | Ollama host if non-default | Your Ollama instance |
+| `GEMINI_API_KEY` / `GOOGLE_API_KEY` | Google AI Studio key for fast ~1–2s reasoning & screen vision | Recommended |
+| `OPENROUTER_API_KEY` | Optional OpenRouter key for free-tier models | Optional |
+| `BUDDHA_LLM_PROVIDER` | `auto` (default), `gemini`, `openrouter`, or `ollama` | Optional |
+| `BUDDHA_GEMINI_MODEL`, `BUDDHA_FAST_MODEL`, `BUDDHA_DEEP_MODEL` | Override Gemini / local Ollama models | Optional |
+| `BUDDHA_LAT`, `BUDDHA_LON`, `BUDDHA_LOCATION` | Location used by weather & God's Eye nearest-plane calculation | Optional |
+| `BUDDHA_GODS_EYE_PORT` | Local Flask port for God's Eye (default `5055`) | Optional |
+| `BUDDHA_MOBILE_MCP_PKG` | Override `mobile-mcp` npm package (default `@mobilenext/mobile-mcp@latest`) | Optional |
+| `TELEGRAM_BOT_TOKEN` | Bot token from `@BotFather` for `telegram_bot.py` | Only for Telegram |
+| `APPS_SCRIPT_URL` | Web App `/exec` URL from `apps_script/buddha_bridge.gs` | Only for Google Workspace |
+| `OLLAMA_HOST` | Ollama server URL (default `http://localhost:11434`) | Optional |
+| `N8N_BASE_URL` | n8n instance URL (default `http://localhost:5679`) | Only for n8n bridge |
+| `PG_HOST`, `PG_PORT`, `PG_DATABASE`, `PG_USER`, `PG_PASSWORD` | PostgreSQL settings (default `PG_DATABASE="buddha_memory"`) | Optional |
+| `BUDDHA_NAME`, `BUDDHA_ADDRESS_AS`, `BUDDHA_WAKE_WORD` | Runtime overrides for `buddha_config.py` defaults | Optional |
 
-### Step 5 — Set Up Google Workspace via Apps Script
+### 5. Personalize in `buddha_config.py`
 
-Quick setup (or use the code in `apps_script/buddha_bridge.gs`):
-1. Go to https://script.google.com
-2. Create a new project
-3. Paste this Apps Script code:
+All identity, model, and location settings live in [`buddha_config.py`](buddha_config.py):
+- `ASSISTANT_NAME`, `ADDRESS_AS`, `WAKE_WORD`, `WAKE_PHRASES`, `STOP_PHRASES`
+- `LLM_PROVIDER`, `GEMINI_MODEL`, `GEMINI_VISION_MODEL`, `OPENROUTER_MODEL`, `FAST_MODEL`, `DEEP_MODEL`
+- `DEFAULT_LOCATION`, `DEFAULT_LAT`, `DEFAULT_LON`, and `USER_PROFILE`
 
-```javascript
-function doPost(e) {
-  try {
-    var body = JSON.parse(e.postData.contents || "{}");
-    var action = body.action || "";
-    var params = body.params || {};
+---
 
-    var handlers = {
-      test: function() { return { message: "bridge ok", ts: new Date().toISOString() }; },
-      gmail_list_unread: function(p) {
-        var max = Number(p.limit || 10);
-        return GmailApp.search("is:unread", 0, max).map(function(t) {
-          var m = t.getMessages()[0];
-          return { threadId: t.getId(), subject: m.getSubject(), from: m.getFrom(), date: m.getDate() };
-        });
-      },
-      gmail_search: function(p) {
-        var q = (p.query || "").trim() || "in:inbox";
-        return GmailApp.search(q, 0, Number(p.limit || 10)).map(function(t) {
-          var m = t.getMessages()[0];
-          return { threadId: t.getId(), subject: m.getSubject(), from: m.getFrom(), snippet: m.getPlainBody().slice(0, 200) };
-        });
-      },
-      gmail_send: function(p) {
-        GmailApp.sendEmail(p.to, p.subject || "(No subject)", p.body || "", { cc: p.cc || "", bcc: p.bcc || "" });
-        return { sent: true };
-      },
-      drive_list_files: function(p) {
-        var out = [], it = DriveApp.getFiles(), max = Number(p.limit || 20);
-        while (it.hasNext() && out.length < max) {
-          var f = it.next();
-          out.push({ id: f.getId(), name: f.getName(), mimeType: f.getMimeType() });
-        }
-        return out;
-      },
-      calendar_get_events: function(p) {
-        var cal = CalendarApp.getDefaultCalendar();
-        var start = p.timeMin ? new Date(p.timeMin) : new Date();
-        var end = p.timeMax ? new Date(p.timeMax) : new Date(Date.now() + 86400000);
-        return cal.getEvents(start, end).map(function(ev) {
-          return { id: ev.getId(), title: ev.getTitle(), start: ev.getStartTime(), end: ev.getEndTime(), location: ev.getLocation() };
-        });
-      },
-      calendar_create_event: function(p) {
-        var cal = CalendarApp.getDefaultCalendar();
-        var ev = cal.createEvent(p.title || "Untitled Event", new Date(p.startTime), new Date(p.endTime), {
-          description: p.description || "", location: p.location || ""
-        });
-        return { id: ev.getId(), title: ev.getTitle() };
-      },
-      sheets_read: function(p) {
-        var ss = SpreadsheetApp.openById(p.spreadsheetId);
-        var sh = ss.getSheetByName(p.sheetName || "Sheet1");
-        var range = p.range || sh.getDataRange().getA1Notation();
-        return sh.getRange(range).getValues();
-      },
-      sheets_write: function(p) {
-        var ss = SpreadsheetApp.openById(p.spreadsheetId);
-        var sh = ss.getSheetByName(p.sheetName || "Sheet1");
-        sh.getRange(p.range).setValues(p.values || [[]]);
-        return { written: true };
-      },
-      sheets_append: function(p) {
-        var ss = SpreadsheetApp.openById(p.spreadsheetId);
-        var sh = ss.getSheetByName(p.sheetName || "Sheet1");
-        (p.values || []).forEach(function(row) { sh.appendRow(row); });
-        return { appended: true };
-      }
-    };
+## Optional Integrations
 
-    if (!handlers[action]) return jsonOut({ status: "error", error: "Unknown action: " + action });
-    return jsonOut({ status: "success", action: action, data: handlers[action](params) });
-  } catch (err) {
-    return jsonOut({ status: "error", error: String(err) });
-  }
-}
+### Google Workspace via Apps Script
+1. Open [script.google.com](https://script.google.com) and create a new project.
+2. Paste the contents of [`apps_script/buddha_bridge.gs`](apps_script/buddha_bridge.gs).
+3. Click **Deploy -> New deployment -> Web app** (`Execute as: Me`, grant access as desired) and authorize permissions.
+4. Copy the Web App URL into `APPS_SCRIPT_URL` inside `.env`.
+5. Test connectivity with:
+   ```powershell
+   python Brain/google_workspace_client.py
+   ```
 
-function jsonOut(payload) {
-  return ContentService.createTextOutput(JSON.stringify(payload)).setMimeType(ContentService.MimeType.JSON);
-}
+### Telegram Bot
+1. Message `@BotFather` on Telegram and run `/newbot`.
+2. Set `TELEGRAM_BOT_TOKEN` in `.env`.
+3. It starts automatically inside `Buddha.py`, or run standalone with `python telegram_bot.py`.
+
+### Android Control (`mobile-mcp` + Wireless ADB)
+1. Install Android SDK Platform-Tools so `adb.exe` is on your `PATH`.
+2. Enable **Developer Options -> Wireless Debugging** on your Android device.
+3. Pair and connect once:
+   ```powershell
+   adb pair <PHONE_IP>:<PAIR_PORT>
+   adb connect <PHONE_IP>:<CONNECT_PORT>
+   adb devices
+   ```
+4. Try voice commands like `"open Blinkit on my phone"` (checkout/PIN/payment steps stop for explicit confirmation).
+
+---
+
+## Running Buddha
+
+### Local (Recommended on Windows)
+
+```powershell
+cd buddha
+.\.venv\Scripts\Activate.ps1
+python Buddha.py
 ```
 
-4. Deploy as a Web App:
-   - Execute as: Me
-   - Who has access: Anyone or Anyone with Google Account
-5. Copy the deployment Web App URL
-6. Paste it into your `.env` as: `APPS_SCRIPT_URL="YOUR_DEPLOYMENT_URL_HERE"`
-7. Authorize the script when prompted
+Example voice / `input.txt` commands to try:
+- **Music & Apps**: `"play starboy"`, `"play blinding lights on youtube"`, `"open chrome"`
+- **App Call & Mic Control**: `"mute me in discord"`, `"unmute my discord"`, `"mute me in google meet"`, `"unmute me in whatsapp"`, `"mute me in zoom"`
+- **Screen Vision & UI Guidance**: `"what is this video about?"`, `"what's on my screen?"`, `"how do I export this?"`, `"click Export"`
+- **God's Eye 3D Globe**: `"show me the airspace above India"`, `"closest airplane from my place"`, `"track international space station"`, `"show me all the satellites of starlink"`
+- **Android Phone Control**: `"order Dark Fantasy from Blinkit on my phone"`
 
-**Privacy Note**: Your APPS_SCRIPT_URL is stored only in `.env` and never committed to version control. All Google Workspace actions are triggered locally by you.
+### Docker
 
-Google services used in this bridge:
-- Gmail
-- Google Drive
-- Google Docs
-- Google Calendar
-- Google Sheets
-- Google Tasks (optional, via advanced service)
-
-### Step 6 — Set Up Telegram Bot
-1. Open Telegram and search @BotFather
-2. Send `/newbot` and follow prompts
-3. Copy token and set `TELEGRAM_BOT_TOKEN` in `.env`
-4. Optional: configure bot commands via `/setcommands`
-
-### Step 7 — Set Up WhatsApp (Optional)
-- Built-in repo flow uses WhatsApp Web automation.
-- Optional Cloud API setup:
-  - Create Meta app in Meta Developer Portal.
-  - Add WhatsApp product.
-  - Get access token, phone number id, and business account id.
-  - Fill optional WhatsApp fields in `.env`.
-
-### Step 8 — Run with Docker
 ```bash
 docker-compose up --build
 ```
 
-### Step 8 (Alternative) — Run without Docker
-```bash
-pip install -r requirements.txt
-python Buddha.py
-```
+---
 
-## 📁 Project Structure
+## Project Structure
 
 ```text
 buddha/
-├── Buddha.py
-├── buddha_config.py
-├── telegram_bot.py
+├── Buddha.py                         # Main entry point (DPI-aware voice loop, UI popup, prewarm, Telegram)
+├── buddha_config.py                  # Centralized identity, LLM provider/models, wake/stop phrases, location
+├── shared_state.py                   # Thread-safe UI/TTS/interrupt state
+├── telegram_bot.py                   # Telegram extension sharing the voice brain pipeline
+├── notification.py                   # Windows toast alert wrapper (winotify)
+├── main_trial.py                     # Minimal STT/TTS loop for testing
+├── Modelfile                         # Custom Ollama system prompt definition
+├── fix_ollama_gpu.ps1                # NVIDIA CUDA env cleanup helper script
+├── Dockerfile / docker-compose.yml   # Containerized runtime setup
+├── .env.example                      # Environment variable template
+├── requirements.txt                  # Core Python dependencies
 ├── Brain/
-│   ├── primary_brain.py
-│   ├── secondary_brain.py
-│   ├── google_workspace_client.py
-│   └── Memory/
+│   ├── llm_client.py                 # Unified Gemini / OpenRouter / Ollama LLM + Vision client
+│   ├── primary_brain.py              # Fast conversational + proactive router
+│   ├── secondary_brain.py            # Deep reasoning escalation
+│   ├── intent_engine.py              # LLM intent classifier
+│   ├── intent_router.py              # Intent-to-tool dispatcher
+│   ├── prompts.py                    # Centralized prompt templates
+│   ├── task_queue.py                 # Multi-task decomposition & parallel execution
+│   ├── model_prewarm.py              # Startup GPU/RAM model warmer
+│   ├── google_workspace_client.py    # Apps Script client
+│   ├── tools_provider.py / tools_registry.py
+│   └── tools/create_obsidian_note.py
 ├── Agents/
-│   ├── WhatsApp_Agent/
-│   ├── Browser_Agent/
-│   └── RAG_Agent/
-├── Tools/
+│   ├── base_agent.py / agents_provider.py
+│   ├── Phone_Agent/                  # Android control agent powered by mobile-mcp
+│   ├── WhatsApp_Agent/               # Playwright WhatsApp Web automation & chat bot
+│   ├── Browser_Agent/                # Playwright MCP browser automation
+│   └── RAG_Agent/                    # Document & PDF Q&A
 ├── Automations/
-│   └── Webhooks/
+│   ├── Automation_Brain.py           # Command parser & rule-based fast paths
+│   ├── automations_provider.py
+│   ├── Custom/video_workflow.py      # Custom workspace launcher presets
+│   └── Webhooks/n8n_bridge.py        # Flask n8n webhook bridge
+├── SpeechToText/
+│   ├── SpeechToText_python.py        # Mic listener & interrupt loop
+│   ├── wake_word_detector.py         # Exact + fuzzy wake word matcher
+│   └── speech_buffer.py              # Execution state & stop-command control
+├── TextToSpeech/
+│   ├── Fast_DF_TTS.py                # Async Edge TTS + pygame playback
+│   └── TextToSpeech.py
+├── Tools/
+│   ├── desktop_uia.py                # Windows UI Automation + Discord/Meet/WhatsApp/Zoom/Teams mic control
+│   ├── screen_vision.py              # Screenshot capture, Gemini Vision Q&A & visual UI target lookup
+│   ├── gods_eye/                     # Flask + Globe.gl 3D airspace, closest plane, ISS & Starlink HUD
+│   ├── MCP/                          # Docker MCP client & direct stdio mobile-mcp bridge
+│   ├── Simple_Automations/           # Spotify UIA/Vision play clicker, YouTube, app/web launch, active window
+│   ├── obsidian_integration.py       # Programmatic Obsidian vault notes
+│   ├── create_file.py / weather.py
+├── Laptop_Controls/
+│   ├── adaptive_volume.py / volume_config.py
+│   └── controller.py / controls_provider.py
+├── UI/
+│   ├── ui_highlight_overlay.py       # PyQt6 transparent click-through glowing button highlight overlay
+│   ├── voice_popup.py                # Compact floating wake-word/results popup
+│   └── jarvis_ui.py                  # Full conversation status window
 ├── apps_script/
-│   └── buddha_bridge.gs
-├── DATA/
-├── Dockerfile
-├── docker-compose.yml
-├── .env.example
-├── requirements.txt
-└── README.md
+│   └── buddha_bridge.gs              # Google Apps Script bridge code
+└── DATA/
+    ├── app_data.py / web_data.py
+    └── contacts.json                 # Local contact mapping
 ```
 
-## 🔧 Configuration Reference
+---
 
-| Area | File | Key Options |
-|---|---|---|
-| Assistant & wake word | buddha_config.py | ASSISTANT_NAME, ADDRESS_AS, WAKE_WORD, WAKE_PHRASES, STOP_PHRASES, DEFAULT_LOCATION |
-| App runtime | Buddha.py | startup threads, popup mode, Telegram thread bootstrap |
-| Telegram | telegram_bot.py | TELEGRAM_BOT_TOKEN, command handlers |
-| Workspace bridge | Brain/google_workspace_client.py | APPS_SCRIPT_URL |
-| Memory backend | Brain/Memory/config.py | DB_MODE, SQLITE_PATH, PG_* |
-| WhatsApp automation | Agents/WhatsApp_Agent/* | contacts file, web automation flow |
-| n8n bridge | Automations/Webhooks/n8n_bridge.py | WEBHOOK_HOST, WEBHOOK_PORT, N8N_BASE_URL |
-| Model prewarm | Brain/model_prewarm.py | model list and warmup behavior |
+## Troubleshooting
 
-## 🧪 Testing
-- Core startup:
-  - `python Buddha.py`
-  - Confirm no crash and `input.txt` is monitored.
-- Telegram bot:
-  - Set `TELEGRAM_BOT_TOKEN`, start app, send `/start`.
-- Google Workspace:
-  - Set `APPS_SCRIPT_URL`, run a simple Gmail/Calendar command through assistant.
-- WhatsApp automation:
-  - Ensure WhatsApp Web session works and a draft message opens.
-- RAG agent:
-  - Add a sample document in RAG data flow and run a query.
-- Docker:
-  - `docker-compose up --build` and verify container starts.
+- **Clicks miss buttons on 125% / 150% Windows Display Scaling**:
+  - `Buddha.py` and `Tools/desktop_uia.py` enable `SetProcessDpiAwareness(2)` at startup; make sure you launch via `python Buddha.py` rather than running old scripts without DPI awareness.
+- **Spotify or Discord buttons aren't exposed to Windows UIA**:
+  - Electron apps often hide UIA trees unless accessibility is triggered. Both `Play_Music_spotify.py` and `desktop_uia.py` automatically fall back to cropped Gemini Vision detection (`GEMINI_API_KEY`), offline Spotify-green pixel detection, and focused app shortcuts (`Ctrl+Shift+M` in Discord, `Ctrl+D` in Google Meet).
+- **Local Ollama times out on CPU**:
+  - Set `GEMINI_API_KEY` or `OPENROUTER_API_KEY` in `.env` for ~1–2s cloud inference (`BUDDHA_LLM_PROVIDER=auto`), or keep `BUDDHA_FAST_MODEL=qwen2.5:1.5b` for CPU execution.
+- **Repeated / self-triggered commands**:
+  - Wear headphones so speaker/TTS output does not feed back into the microphone.
+- **Wake word misses `"hey buddha"`**:
+  - Check what speech recognition heard in the terminal (`[API: ...] Heard: '...'`) and add that transcription string to `WAKE_PHRASES` in `buddha_config.py`.
 
-## 🐛 Troubleshooting
-- Ollama not running:
-  - Start with `ollama serve`.
-- Missing model:
-  - Run `ollama pull qwen3:4b` and `ollama pull qwen2.5:1.5b`.
-- Telegram bot fails at startup:
-  - Verify `TELEGRAM_BOT_TOKEN` and bot permissions.
-- Google Apps Script errors:
-  - Recheck deployment access settings and script authorization.
-- Docker port conflicts:
-  - Stop conflicting services or change compose/service ports.
-- WhatsApp automation issues:
-  - Remove stale local session data and re-login to WhatsApp Web.
+---
 
 ## Privacy & Data Handling
 
-### What Data Is Collected?
-All data collection in Buddha is **local-first and user-controlled**:
+- **Configurable execution**: Runs purely locally when `BUDDHA_LLM_PROVIDER=ollama` (or with no cloud keys set); when `GEMINI_API_KEY` / `OPENROUTER_API_KEY` is configured, prompts and on-demand screen captures for `analyze_screen` / UI target lookups are sent to that provider.
+- **Secrets protection**: `.env`, `credentials.json`, `token.json`, `service_account.json`, `.venv/`, `DATA/gods_eye_starlink.json`, and local `.db`/history logs are excluded via `.gitignore`. Never commit `.env`.
+- **Active window monitor**: `Tools/Simple_Automations/active_window.py` keeps window/browser context in RAM only; you can disable it by removing `start_window_monitor()` in `Buddha.py`.
 
-- **Voice Commands**: Processed locally via STT engine. Not sent to external servers unless explicitly configured.
-- **Active Window Monitoring**: Detects which app/website you're viewing. **Stored locally only in RAM** — not logged to disk or sent anywhere.
-- **Chat History**: Stored in local SQLite database (`DATA/buddha_memory.db`) or optional PostgreSQL (if configured via `.env`).
-- **Google Workspace Access**: Uses Apps Script bridge — your credential tokens never leave your `.env` file.
-- **Telegram/WhatsApp**: Only active when explicitly enabled in `.env` with your own credentials.
+---
 
-### What Is NOT Collected?
-- No telemetry or usage analytics sent to external servers.
-- No keyboard logging or screen recording.
-- No microphone always-on listening (only when you say the wake word).
-- No browsing history sent anywhere.
-- No private contacts/emails shared unless you explicitly request actions (e.g., "send email").
+## License
 
-### Data Storage Locations
-| Data | Location | Privacy |
-|---|---|---|
-| Chat history | `history/` + SQLite `DATA/buddha_memory.db` | Local only |
-| Voice logs | `logs/` | Local only |
-| Memory/embeddings | `memory/` | Local only |
-| Contacts | `DATA/contacts.json` | Local only |
-| Config | `.env` | Should NOT be committed to git |
-
-### Active Window Detection Details
-The active window monitor (`Tools/Simple_Automations/active_window.py`):
-- Detects which app you have open (e.g., "Edge", "VS Code", "Spotify")
-- Extracts website names from browser titles (e.g., "YouTube", "Gmail")
-- **Does NOT capture window content, clipboard, or detailed URLs**
-- **Does NOT send this data anywhere**
-- **Is printed to console only** for your awareness
-- Can be disabled by removing the `start_window_monitor()` call from `Buddha.py`
-
-### Google Workspace Bridge Security
-Key points:
-- Apps Script deployment URL is stored only in your `.env`
-- Credentials are never logged or stored in version control
-- Actions are triggered only when you explicitly make requests
-- Google Workspace permissions are granted by you during Apps Script authorization
-
-### Recommendations for Privacy
-1. **Never commit `.env` to git** — use `.gitignore` to prevent this.
-2. **Review Google Apps Script permissions** before deploying.
-3. **Use strong passwords** for any API tokens/credentials.
-4. **Periodically rotate credentials** for Telegram/WhatsApp/Gmail.
-5. **If running with PostgreSQL**, ensure database is only accessible locally or via secure VPN.
-6. **For team use**, consider a shared `.env.example` without actual tokens.
-
-### Data Deletion
-To completely clear all local data:
-```bash
-# Clear chat history
-rm -r history/* chat_history/*
-
-# Clear memory/embeddings
-rm -r memory/*
-
-# Clear logs
-rm -r logs/*
-
-# Reset SQLite database
-rm DATA/buddha_memory.db*
-```
-
-### Questions?
-If you have privacy concerns about specific features, review the source code:
-- Active window: `Tools/Simple_Automations/active_window.py`
-- Memory storage: `Brain/Memory/memory_manager.py`
-- Google bridge: `Brain/google_workspace_client.py`
-
-## 🤝 Contributing
-- Fork the repository.
-- Create a feature branch.
-- Keep secrets out of commits.
-- Add tests or validation steps for behavior changes.
-- Open a pull request with a clear summary.
-
-## 📜 License
-
-MIT License — feel free to use, modify, and distribute.
-
-Based on the open-source [Jarvis](https://github.com/pranithvelar/Jarvis) project by pranithvelar (MIT License).
-
-#   B u d d h a n - A i  
- 
+MIT License — see [LICENSE](LICENSE).

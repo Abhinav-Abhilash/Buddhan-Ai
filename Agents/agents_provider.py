@@ -43,6 +43,10 @@ class AgentsProvider:
             "search in file", "read pdf", "summarize document",
             "rag", "knowledge base",
         ],
+        "phone": [
+            "on my phone", "my phone", "android", "unlock phone",
+            "blinkit", "mobile-mcp", "adb",
+        ],
     }
 
     def route(self, user_input: str) -> dict:
@@ -70,6 +74,7 @@ class AgentsProvider:
             "whatsapp": self._route_whatsapp,
             "browser": self._route_browser,
             "rag": self._route_rag,
+            "phone": self._route_phone,
         }.get(agent)
 
         if handler:
@@ -118,6 +123,15 @@ class AgentsProvider:
             return agent.process(user_input)
         except Exception as e:
             return {"success": False, "agent": "RAG Agent", "error": str(e)}
+
+    def _route_phone(self, user_input: str) -> dict:
+        """Route to Phone Agent (Android mobile-mcp)."""
+        try:
+            from Agents.Phone_Agent.agent import get_phone_agent
+            agent = get_phone_agent()
+            return agent.process(user_input)
+        except Exception as e:
+            return {"success": False, "agent": "Phone Agent", "error": str(e)}
 
     # ===== DIRECT ACCESS =====
     

@@ -1,7 +1,7 @@
 import ollama
 import os
 
-model = "llama3.1:8b"
+model = "qwen2.5:1.5b"
 
 # Paths to input and output files
 input_file = "./data/.grocery_list.txt"

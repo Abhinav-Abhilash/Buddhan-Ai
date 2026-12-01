@@ -34,8 +34,13 @@ import time
 import atexit
 import signal
 
-# Fix Qt DPI scaling issue
+# Fix Qt DPI scaling + Windows per-monitor DPI awareness so UIA, mss, and pyautogui share exact pixels
 os.environ["QT_AUTO_SCREEN_SCALE_FACTOR"] = "1"
+try:
+    import ctypes
+    ctypes.windll.shcore.SetProcessDpiAwareness(2)
+except Exception:
+    pass
 
 from notification import Alert
 

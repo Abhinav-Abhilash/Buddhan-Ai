@@ -460,6 +460,54 @@ class ToolsRegistry:
             optional_params=["timeout", "state"]
         ))
 
+        # ===== SCREEN VISION, DESKTOP UIA, GOD'S EYE & PHONE CONTROL =====
+
+        self.register(ToolDefinition(
+            name="analyze_screen",
+            description="Analyze the user's current screen or active video using multimodal vision",
+            handler=lambda params: self._handle_analyze_screen(params),
+            optional_params=["question"]
+        ))
+
+        self.register(ToolDefinition(
+            name="mic_control",
+            description="Mute, unmute, or toggle Discord VC or Windows system microphone",
+            handler=lambda params: self._handle_mic_control(params),
+            required_params=["action"],
+            optional_params=["target_app"]
+        ))
+
+        self.register(ToolDefinition(
+            name="guide_ui",
+            description="Locate a UI control on screen via Windows UIA/vision and show PyQt6 highlight overlay",
+            handler=lambda params: self._handle_guide_ui(params),
+            required_params=["query"],
+            optional_params=["app_hint"]
+        ))
+
+        self.register(ToolDefinition(
+            name="click_ui",
+            description="Click a specific UI control/button inside a Windows desktop app via UIA",
+            handler=lambda params: self._handle_click_ui(params),
+            required_params=["control"],
+            optional_params=["app_hint"]
+        ))
+
+        self.register(ToolDefinition(
+            name="gods_eye",
+            description="Launch/control God's Eye 3D globe for airspace, closest plane, ISS, or Starlink",
+            handler=lambda params: self._handle_gods_eye(params),
+            required_params=["action"],
+            optional_params=["region"]
+        ))
+
+        self.register(ToolDefinition(
+            name="phone_control",
+            description="Control connected Android phone via mobile-mcp and ADB",
+            handler=lambda params: self._handle_phone_control(params),
+            required_params=["task"]
+        ))
+
     def _handle_open_app(self, params: Dict, open_func: Callable):
         """Handle opening single or multiple apps."""
         app_name = params.get("app_name", "")
@@ -1478,6 +1526,57 @@ class ToolsRegistry:
             return json.dumps(result)
         except Exception as e:
             return f"Wait error: {e}"
+
+    def _handle_analyze_screen(self, params: Dict) -> str:
+        from Tools.screen_vision import analyze_current_screen
+        question = params.get("question") or "What is on my screen right now?"
+        return analyze_current_screen(question)
+
+    def _handle_mic_control(self, params: Dict) -> str:
+        from Tools.desktop_uia import control_microphone
+        action = params.get("action", "mute")
+        target_app = params.get("target_app", "auto")
+        res = control_microphone(action=action, target_app=target_app)
+        return res.get("message") or ("Done." if res.get("success") else res.get("error", "Could not control microphone."))
+
+    def _handle_guide_ui(self, params: Dict) -> str:
+        from Tools.desktop_uia import guide_or_locate_control
+        from UI.ui_highlight_overlay import show_highlight
+        query = params.get("query", "")
+        app_hint = params.get("app_hint")
+        loc = guide_or_locate_control(query, app_hint=app_hint)
+        if not loc:
+            return f"I couldn't pinpoint '{query}' on screen right now."
+        show_highlight(
+            x=loc["x"],
+            y=loc["y"],
+            width=loc["width"],
+            height=loc["height"],
+            label=loc.get("label", "Target"),
+            instruction=loc.get("instruction", "Click here"),
+        )
+        return loc.get("instruction") or f"Look at the highlighted '{loc.get('label', query)}' control on your screen."
+
+    def _handle_click_ui(self, params: Dict) -> str:
+        from Tools.desktop_uia import click_uia_control
+        ctrl = params.get("control", "")
+        app_hint = params.get("app_hint")
+        res = click_uia_control([ctrl], app_hint=app_hint)
+        if res.get("success"):
+            return f"Clicked {res.get('name', ctrl)}."
+        return res.get("error") or f"Could not find UI control '{ctrl}'."
+
+    def _handle_gods_eye(self, params: Dict) -> str:
+        from Tools.gods_eye.server import run_gods_eye_command
+        action = params.get("action", "airspace")
+        region = params.get("region", "india")
+        return run_gods_eye_command(action=action, region=region)
+
+    def _handle_phone_control(self, params: Dict) -> str:
+        from Agents.Phone_Agent.agent import get_phone_agent
+        task = params.get("task", "")
+        res = get_phone_agent().process(task, pre_parsed=params)
+        return res.get("response", "Done.")
 
     def register(self, tool: ToolDefinition):
         """Register a tool definition."""

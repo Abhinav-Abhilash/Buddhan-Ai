@@ -1,9 +1,21 @@
 """Centralized configuration for BUDDHA personal assistant."""
 
 import os
+from dotenv import load_dotenv
+
+load_dotenv()
 
 # Assistant identity
 ASSISTANT_NAME = os.getenv("BUDDHA_NAME", "BUDDHA")
+
+# LLM provider & models
+# "auto" prefers Gemini/OpenRouter cloud free tiers when API keys exist, then falls back to local Ollama
+LLM_PROVIDER = os.getenv("BUDDHA_LLM_PROVIDER", "auto").strip().lower()
+GEMINI_MODEL = os.getenv("BUDDHA_GEMINI_MODEL", "gemini-flash-lite-latest")
+GEMINI_VISION_MODEL = os.getenv("BUDDHA_GEMINI_VISION_MODEL", "gemini-flash-lite-latest")
+OPENROUTER_MODEL = os.getenv("BUDDHA_OPENROUTER_MODEL", "nvidia/nemotron-3-nano-30b-a3b:free")
+FAST_MODEL = os.getenv("BUDDHA_FAST_MODEL", "qwen2.5:1.5b")
+DEEP_MODEL = os.getenv("BUDDHA_DEEP_MODEL", "qwen2.5:1.5b")
 
 # How BUDDHA addresses the user
 ADDRESS_AS = os.getenv("BUDDHA_ADDRESS_AS", "Abhinav")
@@ -40,6 +52,8 @@ STOP_PHRASES = [
 
 # Default location and user profile for personalization
 DEFAULT_LOCATION = os.getenv("BUDDHA_LOCATION", "Kochi, Kerala, India")
+DEFAULT_LAT = float(os.getenv("BUDDHA_LAT", "9.9312"))
+DEFAULT_LON = float(os.getenv("BUDDHA_LON", "76.2673"))
 
 USER_PROFILE = {
     "name": ADDRESS_AS,

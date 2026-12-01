@@ -18,6 +18,7 @@ venv/
 
 # Local runtime artifacts
 DATA/whatsapp_session/
+DATA/gods_eye_starlink.json
 DATA/*.db-shm
 DATA/*.db-wal
 chat_history.txt

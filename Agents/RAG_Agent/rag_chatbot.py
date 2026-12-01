@@ -55,7 +55,7 @@ Question: {question}
 """
     
     prompt = ChatPromptTemplate.from_template(template)
-    llm = ChatOllama(model="llama3.1:8b")
+    llm = ChatOllama(model="qwen2.5:1.5b")
     
     chain = (
         {"context": retriever, "question": RunnablePassthrough()}

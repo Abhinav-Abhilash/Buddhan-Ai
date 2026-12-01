@@ -47,6 +47,8 @@ class LaptopController:
             "restart": self._restart,
             "screenshot": self._screenshot,
             "lock": self._lock,
+            "mic": self._mic,
+            "microphone": self._mic,
         }.get(action)
         
         if handler:
@@ -149,6 +151,14 @@ class LaptopController:
         try:
             subprocess.run(["rundll32.exe", "user32.dll,LockWorkStation"])
             return {"success": True, "message": "Screen locked"}
+        except Exception as e:
+            return {"success": False, "message": str(e)}
+
+    def _mic(self, action: str = "mute", target_app: str = "auto", **_) -> dict:
+        """Mute/unmute microphone via Discord UIA or Windows pycaw audio endpoint."""
+        try:
+            from Tools.desktop_uia import control_microphone
+            return control_microphone(action=action, target_app=target_app)
         except Exception as e:
             return {"success": False, "message": str(e)}
 

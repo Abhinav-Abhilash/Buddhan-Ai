@@ -22,17 +22,18 @@ class BrowserAgent(BaseAgent):
         self.system_prompt = config.SYSTEM_PROMPT
         self.ollama_options = config.OLLAMA_OPTIONS.copy()
 
-    def process(self, request: str) -> dict:
+    def process(self, request: str, pre_parsed: dict = None) -> dict:
         """
         Process a browser request.
         Routes to Playwright MCP for execution.
         """
         self.log(f"Processing: {request}")
+        pre_parsed = pre_parsed or {}
         input_lower = request.lower()
 
         try:
-            if "navigate" in input_lower or "go to" in input_lower:
-                url = request.split("to")[-1].strip()
+            if pre_parsed.get("url") or "navigate" in input_lower or "go to" in input_lower:
+                url = pre_parsed.get("url") or request.split("to")[-1].strip()
                 from Agents.Browser_Agent.playwright_mcp_client import browser_navigate_sync
                 result = browser_navigate_sync(url)
                 return {"success": True, "agent": self.AGENT_NAME, "response": f"Navigated to {url}", "data": result}
@@ -42,8 +43,8 @@ class BrowserAgent(BaseAgent):
                 result = browser_screenshot_sync()
                 return {"success": True, "agent": self.AGENT_NAME, "response": "Screenshot taken", "data": result}
 
-            elif "click" in input_lower:
-                element = request.split("click")[-1].strip()
+            elif pre_parsed.get("element") or "click" in input_lower:
+                element = pre_parsed.get("element") or request.split("click")[-1].strip()
                 from Agents.Browser_Agent.playwright_mcp_client import browser_click_sync
                 result = browser_click_sync(element=element)
                 return {"success": True, "agent": self.AGENT_NAME, "response": f"Clicked on {element}", "data": result}

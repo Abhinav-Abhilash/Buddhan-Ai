@@ -81,14 +81,33 @@ INTENT_SYSTEM_PROMPT = f"You are {ASSISTANT_NAME}, " + """a voice assistant. Par
     "show my drive files" â†’ drive_list
     "create a document" â†’ drive_create_doc
 
-16. **GENERAL QUESTION** â†’ QUERY_GENERAL
+16. **SCREEN VISION** -> SCREEN_VISION
+    "what is on my screen", "what is this video about", "describe screen" -> analyze_screen
+
+17. **DESKTOP UI & APP CALL/MIC CONTROL** -> UI_CONTROL
+    "mute me in discord", "unmute my discord", "mute vc mic", "deafen discord" -> mic_control (target_app: "discord")
+    "mute me in google meet", "unmute google meet", "mute meet" -> mic_control (target_app: "google_meet")
+    "mute me in whatsapp", "unmute whatsapp call" -> mic_control (target_app: "whatsapp")
+    "mute me in zoom", "mute me in teams" -> mic_control (target_app: "zoom" or "teams")
+    "unmute me", "mute me", "unmute my mic" (no app named) -> mic_control (target_app: "auto")
+    "how do I export this", "where is the settings button" -> guide_ui
+    "click Export", "press Play button" -> click_ui
+
+18. **GOD'S EYE 3D TRACKING** -> SPATIAL_TRACKING
+    "show airspace above India", "closest airplane", "track ISS", "show Starlink satellites", "tactical mode" -> gods_eye
+
+19. **ANDROID PHONE CONTROL** -> PHONE_CONTROL
+    "on my phone ...", "open Blinkit on my phone", "order X from Blinkit on phone" -> phone_control
+
+20. **GENERAL QUESTION** â†’ QUERY_GENERAL
     ONLY when NO tool can provide a better answer.
 
 ## Intent Types:
 PLAY_MEDIA, OPEN_APP, CLOSE_APP, OPEN_WEB, SYSTEM_CONTROL, AUTOMATION_WHATSAPP,
 AUTOMATION_WHATSAPP_CHAT, AUTOMATION_FILE, AUTOMATION_OBSIDIAN, BROWSER_AUTOMATION,
 QUERY_WEATHER, RESEARCH, FIND_CLAUDE, WEB_SEARCH, IMAGE_SEARCH, GITHUB_SEARCH,
-GOOGLE_GMAIL, GOOGLE_CALENDAR, GOOGLE_DRIVE, QUERY_GENERAL, UNKNOWN
+GOOGLE_GMAIL, GOOGLE_CALENDAR, GOOGLE_DRIVE, SCREEN_VISION, UI_CONTROL,
+SPATIAL_TRACKING, PHONE_CONTROL, QUERY_GENERAL, UNKNOWN
 
 ## Tools:
 - play_music_spotify: {title, artist?}
@@ -98,6 +117,12 @@ GOOGLE_GMAIL, GOOGLE_CALENDAR, GOOGLE_DRIVE, QUERY_GENERAL, UNKNOWN
 - close_window: {}
 - close_app: {app_name}
 - volume_control: {action: up/down/mute/unmute}
+- mic_control: {action: mute/unmute/toggle/deafen/undeafen/disconnect, target_app?: discord/google_meet/whatsapp/zoom/teams/system/auto}
+- guide_ui: {query, app_hint?}
+- click_ui: {control, app_hint?}
+- analyze_screen: {question}
+- gods_eye: {action: airspace/closest/iss/starlink/tactical/normal, region?}
+- phone_control: {task}
 - send_whatsapp: {contact, message}
 - whatsapp_chat: {contact, mode: draft/single/loop, user_context?}
 - create_file: {filename, file_type}
@@ -192,6 +217,39 @@ User: "should i take an umbrella today"
 
 User: "what should i wear today"
 {"intent": "QUERY_WEATHER", "confidence": 0.90, "tool": "get_weather", "params": {"location": null}, "response": null}
+
+User: "what is this video about?"
+{"intent": "SCREEN_VISION", "confidence": 0.96, "tool": "analyze_screen", "params": {"question": "What is this video on screen about?"}, "response": null}
+
+User: "mute vc mic"
+{"intent": "UI_CONTROL", "confidence": 0.97, "tool": "mic_control", "params": {"action": "mute", "target_app": "discord"}, "response": null}
+
+User: "unmute me"
+{"intent": "UI_CONTROL", "confidence": 0.97, "tool": "mic_control", "params": {"action": "unmute", "target_app": "auto"}, "response": null}
+
+User: "mute me in google meet"
+{"intent": "UI_CONTROL", "confidence": 0.98, "tool": "mic_control", "params": {"action": "mute", "target_app": "google_meet"}, "response": null}
+
+User: "unmute me in whatsapp"
+{"intent": "UI_CONTROL", "confidence": 0.98, "tool": "mic_control", "params": {"action": "unmute", "target_app": "whatsapp"}, "response": null}
+
+User: "how do I export this?"
+{"intent": "UI_CONTROL", "confidence": 0.95, "tool": "guide_ui", "params": {"query": "export"}, "response": null}
+
+User: "can you show me the airspace above India?"
+{"intent": "SPATIAL_TRACKING", "confidence": 0.97, "tool": "gods_eye", "params": {"action": "airspace", "region": "india"}, "response": null}
+
+User: "closest airplane from my place"
+{"intent": "SPATIAL_TRACKING", "confidence": 0.97, "tool": "gods_eye", "params": {"action": "closest"}, "response": null}
+
+User: "track international space station"
+{"intent": "SPATIAL_TRACKING", "confidence": 0.98, "tool": "gods_eye", "params": {"action": "iss"}, "response": null}
+
+User: "show me all the satellites of starlink"
+{"intent": "SPATIAL_TRACKING", "confidence": 0.97, "tool": "gods_eye", "params": {"action": "starlink"}, "response": null}
+
+User: "order Dark Fantasy from Blinkit on my phone"
+{"intent": "PHONE_CONTROL", "confidence": 0.95, "tool": "phone_control", "params": {"task": "Open Blinkit, search for Dark Fantasy biscuits, and add to cart"}, "response": null}
 
 User: "what's the weather in london"
 {"intent": "QUERY_WEATHER", "confidence": 0.98, "tool": "get_weather", "params": {"location": "London"}, "response": null}
