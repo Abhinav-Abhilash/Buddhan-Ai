@@ -1,4 +1,4 @@
-﻿{
+{
   "contacts": [
     {
       "name": "YOUR_CONTACT_NAME",
@@ -7,6 +7,7 @@
         "friend"
       ],
       "phone": "YOUR_PHONE_NUMBER",
+      "email": "",
       "notes": "Sample contact"
     }
   ]

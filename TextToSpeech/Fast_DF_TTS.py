@@ -7,10 +7,16 @@ Supports mid-speech interruption via pygame mixer.
 import os
 import sys
 import asyncio
+import base64
 import tempfile
 import threading
 import time as _time
+import wave
 import edge_tts
+import requests
+from dotenv import load_dotenv
+
+load_dotenv()
 
 try:
     from playsound import playsound
@@ -104,7 +110,78 @@ def _play_interruptible(filepath: str):
         print("[TTS] No audio backend available")
 
 
-def speak(text: str, voice: str = "en-CA-LiamNeural") -> None:
+DEFAULT_GEMINI_VOICE = "Rasalgethi"
+DEFAULT_EDGE_FALLBACK_VOICE = "en-GB-RyanNeural"
+
+
+def is_tts_busy() -> bool:
+    """Return True if TTS is generating or playing audio."""
+    try:
+        from shared_state import get_speaking
+        return get_speaking() or _speak_lock.locked()
+    except Exception:
+        return _speak_lock.locked()
+
+
+def _generate_gemini_rasalgethi_wav(text: str, output_wav: str, voice_name: str = DEFAULT_GEMINI_VOICE) -> bool:
+    """Generate British English (en-GB) Rasalgethi speech via Gemini TTS into a WAV file."""
+    api_key = (os.getenv("GEMINI_API_KEY") or "").strip()
+    if not api_key or api_key == "YOUR_GEMINI_API_KEY_HERE":
+        return False
+    try:
+        resp = requests.post(
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent",
+            params={"key": api_key},
+            json={
+                "contents": [
+                    {
+                        "parts": [
+                            {
+                                "text": (
+                                    "Speak the following naturally in a refined British English (en-GB) accent: "
+                                    + text
+                                )
+                            }
+                        ]
+                    }
+                ],
+                "generationConfig": {
+                    "responseModalities": ["AUDIO"],
+                    "speechConfig": {
+                        "voiceConfig": {
+                            "prebuiltVoiceConfig": {"voiceName": voice_name}
+                        }
+                    },
+                },
+            },
+            timeout=15,
+        )
+        if resp.status_code != 200:
+            return False
+        parts = (resp.json().get("candidates") or [{}])[0].get("content", {}).get("parts") or []
+        inline = next((p.get("inlineData") for p in parts if isinstance(p, dict) and p.get("inlineData")), None)
+        if not inline or not inline.get("data"):
+            return False
+        pcm = base64.b64decode(inline["data"])
+        mime = inline.get("mimeType", "")
+        rate = 24000
+        if "rate=" in mime:
+            try:
+                rate = int(mime.split("rate=")[1].split(";")[0].strip())
+            except Exception:
+                rate = 24000
+        with wave.open(output_wav, "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(rate)
+            wf.writeframes(pcm)
+        return os.path.exists(output_wav) and os.path.getsize(output_wav) > 44
+    except Exception as e:
+        print(f"[TTS] Gemini Rasalgethi error, falling back to Edge en-GB: {e}")
+        return False
+
+
+def speak(text: str, voice: str = DEFAULT_GEMINI_VOICE) -> None:
     """
     Fast text-to-speech function using Edge TTS.
     Uses async API directly instead of CLI subprocess for lower latency.
@@ -156,10 +233,24 @@ def speak(text: str, voice: str = "en-CA-LiamNeural") -> None:
         # Create temporary file
         with tempfile.NamedTemporaryFile(delete=False, suffix=".mp3") as tmpfile:
             output_file = tmpfile.name
-        
-        # Generate audio using async API directly (faster than subprocess)
-        loop = _get_loop()
-        success = loop.run_until_complete(_generate_audio(text, output_file, voice))
+
+        # Generate audio: prefer Gemini Rasalgethi (en-GB) with Edge en-GB-RyanNeural fallback
+        use_gemini = (voice or DEFAULT_GEMINI_VOICE).lower() == "rasalgethi"
+        success = False
+        if use_gemini:
+            wav_file = output_file[:-4] + ".wav"
+            if _generate_gemini_rasalgethi_wav(text, wav_file, DEFAULT_GEMINI_VOICE):
+                try:
+                    os.remove(output_file)
+                except Exception:
+                    pass
+                output_file = wav_file
+                success = True
+
+        if not success:
+            edge_voice = DEFAULT_EDGE_FALLBACK_VOICE if use_gemini else voice
+            loop = _get_loop()
+            success = loop.run_until_complete(_generate_audio(text, output_file, edge_voice))
         
         # Play audio (interruptible via pygame mixer, playsound fallback)
         if success and os.path.exists(output_file) and os.path.getsize(output_file) > 0:

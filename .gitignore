@@ -21,4 +21,8 @@ DATA/whatsapp_session/
 DATA/gods_eye_starlink.json
 DATA/*.db-shm
 DATA/*.db-wal
+DATA/music_state.json
+DATA/music_cmd.json
+DATA/song_history.json
+DATA/*.tmp.*
 chat_history.txt

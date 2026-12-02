@@ -6,12 +6,17 @@ Connects to Google Apps Script Web App for Gmail, Drive, Calendar, Sheets operat
 import requests
 import json
 import os
+import re
 from typing import Dict, Any, Optional
 import logging
 
+_DOTENV_PATH = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    ".env",
+)
 try:
     from dotenv import load_dotenv
-    load_dotenv()
+    load_dotenv(_DOTENV_PATH)
 except Exception:
     pass
 
@@ -20,22 +25,54 @@ logger = logging.getLogger(__name__)
 
 class GoogleWorkspaceClient:
     """HTTP client for Google Apps Script bridge"""
-    
+
     # Configure via .env: APPS_SCRIPT_URL="YOUR_DEPLOYMENT_URL_HERE"
     WEB_APP_URL = os.getenv("APPS_SCRIPT_URL", "YOUR_DEPLOYMENT_URL_HERE")
-    
+
     def __init__(self, url: Optional[str] = None):
-        self.url = url or self.WEB_APP_URL
-        logger.info(f"[Google Workspace] Initialized with URL: {self.url[:60]}...")
+        try:
+            from dotenv import load_dotenv
+            load_dotenv(_DOTENV_PATH, override=False)
+        except Exception:
+            pass
+        self.url = (url or os.getenv("APPS_SCRIPT_URL") or self.WEB_APP_URL).strip()
+        configured = bool(
+            self.url
+            and "YOUR_DEPLOYMENT_URL_HERE" not in self.url
+            and self.url.startswith(("http://", "https://"))
+        )
+        logger.info(f"[Google Workspace] Client initialized (configured={configured})")
     
+    def _sanitize_error(self, msg: str) -> str:
+        """Scrub Apps Script deployment URLs so they never appear in logs or errors."""
+        text = str(msg or "")
+        if self.url:
+            text = text.replace(self.url, "<APPS_SCRIPT_URL>")
+        text = re.sub(
+            r"https://script\.google\.com/macros/s/[^\s'\"<>]+",
+            "<APPS_SCRIPT_URL>",
+            text,
+        )
+        return text
+
     def _request(self, action: str, params: Dict[str, Any] = None) -> Dict[str, Any]:
         """Send request to Apps Script"""
+        if not self.url or "YOUR_DEPLOYMENT_URL_HERE" in self.url or not self.url.startswith(("http://", "https://")):
+            return {
+                "status": "error",
+                "error": (
+                    "APPS_SCRIPT_URL is not configured in .env. Deploy apps_script/buddha_bridge.gs "
+                    "as a Google Apps Script Web App and paste its https://script.google.com/.../exec URL into .env."
+                ),
+            }
+
         payload = {
             "action": action,
             "params": params or {}
         }
         
-        logger.debug(f"[Google Workspace] → {action} with params: {params}")
+        safe_keys = [k for k in (params or {}).keys() if k != "body"]
+        logger.debug(f"[Google Workspace] -> {action} keys={safe_keys}")
         
         try:
             response = requests.post(
@@ -43,8 +80,27 @@ class GoogleWorkspaceClient:
                 json=payload,
                 timeout=30
             )
+            if response.status_code == 401:
+                err = (
+                    "HTTP 401 Unauthorized from Google Apps Script. "
+                    "In Apps Script Web App deployment settings, set 'Who has access' to 'Anyone' "
+                    "(with 'Execute as: Me') and redeploy a new version."
+                )
+                logger.error(f"[Google Workspace] Request failed: {err}")
+                return {"status": "error", "error": err}
             response.raise_for_status()
-            result = response.json()
+            try:
+                result = response.json()
+            except ValueError as e:
+                content_type = (response.headers.get("Content-Type") or "").lower()
+                if "text/html" in content_type or response.text.lstrip().startswith("<"):
+                    err = (
+                        "Google Apps Script returned HTML instead of JSON (often a Google sign-in page). "
+                        "Check that the Web App is deployed with 'Execute as: Me' and 'Who has access: Anyone'."
+                    )
+                    logger.error(f"[Google Workspace] {err}")
+                    return {"status": "error", "error": err}
+                raise e
             
             if result.get("status") == "success":
                 logger.info(f"[Google Workspace] [OK] {action} succeeded")
@@ -60,10 +116,11 @@ class GoogleWorkspaceClient:
                 "error": "Request timed out. Google Apps Script may be slow."
             }
         except requests.exceptions.RequestException as e:
-            logger.error(f"[Google Workspace] Request failed: {e}")
+            safe_err = self._sanitize_error(e)
+            logger.error(f"[Google Workspace] Request failed: {safe_err}")
             return {
                 "status": "error",
-                "error": str(e)
+                "error": safe_err
             }
         except json.JSONDecodeError as e:
             logger.error(f"[Google Workspace] Invalid JSON response: {e}")
@@ -109,6 +166,43 @@ class GoogleWorkspaceClient:
         if bcc:
             params["bcc"] = bcc
         return self._request("gmail_send", params)
+
+    def create_draft(self, to: str, subject: str, body: str,
+                     cc: str = "", bcc: str = "") -> Dict[str, Any]:
+        """Create a Gmail draft and return its draftId."""
+        params = {
+            "to": to,
+            "subject": subject,
+            "body": body,
+        }
+        if cc:
+            params["cc"] = cc
+        if bcc:
+            params["bcc"] = bcc
+        return self._request("gmail_create_draft", params)
+
+    def update_draft(self, draft_id: str, to: str, subject: str, body: str,
+                     cc: str = "", bcc: str = "") -> Dict[str, Any]:
+        """Update an existing Gmail draft in-place by draftId."""
+        params = {
+            "draftId": draft_id,
+            "to": to,
+            "subject": subject,
+            "body": body,
+        }
+        if cc:
+            params["cc"] = cc
+        if bcc:
+            params["bcc"] = bcc
+        return self._request("gmail_update_draft", params)
+
+    def send_draft(self, draft_id: str) -> Dict[str, Any]:
+        """Send an existing Gmail draft by draftId (never creates a duplicate)."""
+        return self._request("gmail_send_draft", {"draftId": draft_id})
+
+    def delete_draft(self, draft_id: str) -> Dict[str, Any]:
+        """Discard/delete an existing Gmail draft by draftId."""
+        return self._request("gmail_delete_draft", {"draftId": draft_id})
     
     def gmail_draft_reply(self, thread_id: str, reply_text: str) -> Dict[str, Any]:
         """Create draft reply"""
@@ -296,11 +390,17 @@ if __name__ == "__main__":
     print("-" * 60)
     result = client.gmail_list_unread(3)
     if result.get("status") == "success":
-        data = result["data"]
-        print(f"[OK] SUCCESS: Found {data['count']} unread emails (Total: {data['totalUnread']})")
-        for i, email in enumerate(data.get("emails", []), 1):
-            print(f"  {i}. {email['subject']}")
-            print(f"     From: {email['from']}")
+        data = result.get("data")
+        if isinstance(data, list):
+            emails = data
+            total_unread = len(emails)
+        else:
+            emails = (data or {}).get("emails", [])
+            total_unread = (data or {}).get("totalUnread", len(emails))
+        print(f"[OK] SUCCESS: Found {len(emails)} unread emails (Returned: {total_unread})")
+        for i, email in enumerate(emails, 1):
+            print(f"  {i}. {email.get('subject', '(No subject)')}")
+            print(f"     From: {email.get('from', 'Unknown')}")
     else:
         print(f"✗ FAILED: {result.get('error')}")
     print()
@@ -310,10 +410,11 @@ if __name__ == "__main__":
     print("-" * 60)
     result = client.calendar_get_today()
     if result.get("status") == "success":
-        data = result["data"]
-        print(f"[OK] SUCCESS: Found {data['count']} events today")
-        for i, event in enumerate(data.get("events", []), 1):
-            print(f"  {i}. {event['title']}")
+        data = result.get("data")
+        events = data if isinstance(data, list) else (data or {}).get("events", [])
+        print(f"[OK] SUCCESS: Found {len(events)} events today")
+        for i, event in enumerate(events, 1):
+            print(f"  {i}. {event.get('title', 'Untitled')}")
     else:
         print(f"✗ FAILED: {result.get('error')}")
     print()
@@ -323,10 +424,12 @@ if __name__ == "__main__":
     print("-" * 60)
     result = client.drive_list_files(limit=5)
     if result.get("status") == "success":
-        data = result["data"]
-        print(f"[OK] SUCCESS: Found {data['count']} files")
-        for i, file in enumerate(data.get("files", []), 1):
-            print(f"  {i}. {file['name']} ({file['mimeType'].split('.')[-1]})")
+        data = result.get("data")
+        files = data if isinstance(data, list) else (data or {}).get("files", [])
+        print(f"[OK] SUCCESS: Found {len(files)} files")
+        for i, file in enumerate(files, 1):
+            mime = str(file.get("mimeType", "")).split(".")[-1]
+            print(f"  {i}. {file.get('name', 'Unnamed')} ({mime})")
     else:
         print(f"✗ FAILED: {result.get('error')}")
     print()

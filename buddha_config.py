@@ -64,5 +64,6 @@ USER_PROFILE = {
     "os": "Windows 11",
     "interests": "building AI and websites",
     "hobbies": "Coding, playing games (Minecraft, Valorant, Roblox)",
+    "favorite_songs": ["Rehbarra", "Naina by Aayu"],
     "language": "English",
 }

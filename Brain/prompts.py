@@ -92,6 +92,7 @@ INTENT_SYSTEM_PROMPT = f"You are {ASSISTANT_NAME}, " + """a voice assistant. Par
     "unmute me", "mute me", "unmute my mic" (no app named) -> mic_control (target_app: "auto")
     "how do I export this", "where is the settings button" -> guide_ui
     "click Export", "press Play button" -> click_ui
+    "show yourself", "reveal yourself", "show your face", "show your avatar" -> show_avatar
 
 18. **GOD'S EYE 3D TRACKING** -> SPATIAL_TRACKING
     "show airspace above India", "closest airplane", "track ISS", "show Starlink satellites", "tactical mode" -> gods_eye
@@ -112,6 +113,7 @@ SPATIAL_TRACKING, PHONE_CONTROL, QUERY_GENERAL, UNKNOWN
 ## Tools:
 - play_music_spotify: {title, artist?}
 - play_music_youtube: {query}
+- music_control: {action: pause/resume/toggle/stop/next/status}
 - open_app: {app_name}
 - open_web: {site_name, search_query?}
 - close_window: {}
@@ -120,6 +122,7 @@ SPATIAL_TRACKING, PHONE_CONTROL, QUERY_GENERAL, UNKNOWN
 - mic_control: {action: mute/unmute/toggle/deafen/undeafen/disconnect, target_app?: discord/google_meet/whatsapp/zoom/teams/system/auto}
 - guide_ui: {query, app_hint?}
 - click_ui: {control, app_hint?}
+- show_avatar: {duration_ms?}
 - analyze_screen: {question}
 - gods_eye: {action: airspace/closest/iss/starlink/tactical/normal, region?}
 - phone_control: {task}
@@ -235,6 +238,9 @@ User: "unmute me in whatsapp"
 
 User: "how do I export this?"
 {"intent": "UI_CONTROL", "confidence": 0.95, "tool": "guide_ui", "params": {"query": "export"}, "response": null}
+
+User: "show yourself"
+{"intent": "UI_CONTROL", "confidence": 0.99, "tool": "show_avatar", "params": {}, "response": null}
 
 User: "can you show me the airspace above India?"
 {"intent": "SPATIAL_TRACKING", "confidence": 0.97, "tool": "gods_eye", "params": {"action": "airspace", "region": "india"}, "response": null}

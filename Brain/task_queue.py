@@ -1098,6 +1098,17 @@ class TaskExecutor:
         
         Handles both independent (parallel) and chained (sequential) workflows.
         """
+        # Additive bypass: active email flow or compose trigger never uses LLM decomposition
+        try:
+            from Brain.email_flow import get_email_flow
+            ef = get_email_flow()
+            if ef.is_active() or ef.matches_trigger(user_input):
+                task = Task(id=1, text=user_input, task_type=TaskType.UNKNOWN)
+                self._execute_single_task(task)
+                return task.result or {"status": "error", "error": task.error}
+        except Exception:
+            pass
+
         # Step 1: Decompose
         tasks = self._decomposer.decompose(user_input)
         

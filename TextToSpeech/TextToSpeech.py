@@ -13,7 +13,7 @@ import pygame
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # Voice configuration - you can change this to any voice from Edge TTS voice list
-VOICE = "en-CA-LiamNeural"
+VOICE = "en-GB-RyanNeural"
 
 # Adaptive volume control - lazy loaded
 _adaptive_volume = None

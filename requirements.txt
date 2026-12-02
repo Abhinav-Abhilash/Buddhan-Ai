@@ -44,3 +44,7 @@ colorama
 
 pyperclip
 python-dotenv
+yt-dlp
+PyQt6
+edge-tts
+pygame

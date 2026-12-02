@@ -117,7 +117,21 @@ class SpeechBuffer:
         Cancels the running command, merges texts, and queues
         the merged text for immediate re-execution.
         State stays EXECUTING (check_inputs + listen loop cooperate).
+        During an active guided email flow, do NOT cancel or merge answers.
         """
+        try:
+            from Brain.email_flow import get_email_flow
+            if get_email_flow().is_active():
+                return
+        except Exception:
+            pass
+        try:
+            from Tools.Simple_Automations.favorite_songs import get_favorite_prompt
+            if get_favorite_prompt().is_active():
+                return
+        except Exception:
+            pass
+
         with self._lock:
             self._cancel_event.set()
             new_text = new_text.strip()
@@ -165,6 +179,18 @@ class SpeechBuffer:
             self._reexecute_text = ""
             self._state = BufferState.LISTENING
             self._execution_done.set()
+
+        # Clear active email flow and favorite prompt cleanly on force stop
+        try:
+            from Brain.email_flow import get_email_flow
+            get_email_flow().reset()
+        except Exception:
+            pass
+        try:
+            from Tools.Simple_Automations.favorite_songs import get_favorite_prompt
+            get_favorite_prompt().reset()
+        except Exception:
+            pass
 
         # Stop TTS
         try:

@@ -191,7 +191,7 @@ def start_buddha_threads():
     try:
         from telegram_bot import start_telegram_thread
         start_telegram_thread()
-        print("[BUDDHA] Telegram bot started (@BUDDHA_PERSONAL_ASSISTANT_bot)")
+        print("[BUDDHA] Telegram bot started in background")
     except Exception as e:
         print(f"[BUDDHA] Telegram bot skipped: {e}")
     

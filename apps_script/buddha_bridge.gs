@@ -14,6 +14,10 @@ function doPost(e) {
       gmail_list_unread: gmailListUnread,
       gmail_search: gmailSearch,
       gmail_send: gmailSend,
+      gmail_create_draft: gmailCreateDraft,
+      gmail_update_draft: gmailUpdateDraft,
+      gmail_send_draft: gmailSendDraft,
+      gmail_delete_draft: gmailDeleteDraft,
       gmail_draft_reply: gmailDraftReply,
       gmail_summarize: gmailSummarize,
       gmail_detect_urgent: gmailDetectUrgent,
@@ -96,6 +100,42 @@ function gmailSend(params) {
     bcc: params.bcc || ""
   });
   return { sent: true };
+}
+
+function gmailCreateDraft(params) {
+  if (!params.to) throw new Error("Recipient 'to' is required");
+  var draft = GmailApp.createDraft(params.to, params.subject || "(No subject)", params.body || "", {
+    cc: params.cc || "",
+    bcc: params.bcc || ""
+  });
+  return { draftId: draft.getId(), drafted: true, to: params.to, subject: params.subject || "(No subject)" };
+}
+
+function gmailUpdateDraft(params) {
+  if (!params.draftId) throw new Error("draftId is required");
+  var draft = GmailApp.getDraft(params.draftId);
+  if (!draft) throw new Error("Draft not found");
+  draft.update(params.to, params.subject || "(No subject)", params.body || "", {
+    cc: params.cc || "",
+    bcc: params.bcc || ""
+  });
+  return { draftId: draft.getId(), updated: true };
+}
+
+function gmailSendDraft(params) {
+  if (!params.draftId) throw new Error("draftId is required");
+  var draft = GmailApp.getDraft(params.draftId);
+  if (!draft) throw new Error("Draft not found");
+  draft.send();
+  return { sent: true, draftId: params.draftId };
+}
+
+function gmailDeleteDraft(params) {
+  if (!params.draftId) throw new Error("draftId is required");
+  var draft = GmailApp.getDraft(params.draftId);
+  if (!draft) throw new Error("Draft not found");
+  draft.deleteDraft();
+  return { deleted: true, draftId: params.draftId };
 }
 
 function gmailDraftReply(params) {

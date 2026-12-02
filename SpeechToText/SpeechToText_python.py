@@ -115,17 +115,91 @@ def listen():
 
     while True:
         try:
-            # Skip listening while TTS is speaking to avoid echo
-            if get_speaking():
+            # Skip listening while TTS is speaking or still generating audio
+            try:
+                from TextToSpeech.Fast_DF_TTS import is_tts_busy
+                tts_busy = get_speaking() or is_tts_busy()
+            except Exception:
+                tts_busy = get_speaking()
+
+            if tts_busy:
                 time.sleep(0.1)
                 continue
+
+            # Check whether guided email flow or song-favorite prompt is active
+            flow_active = False
+            ef = None
+            active_followup = None
+            followup_label = "Answer"
+            try:
+                from Brain.email_flow import get_email_flow
+                ef = get_email_flow()
+                flow_active = ef.is_active()
+                if flow_active:
+                    active_followup = ef
+                    followup_label = "Email Answer"
+            except Exception:
+                ef = None
+
+            if active_followup is None:
+                try:
+                    from Tools.Simple_Automations.favorite_songs import get_favorite_prompt
+                    fpm = get_favorite_prompt()
+                    if fpm.is_active():
+                        active_followup = fpm
+                        followup_label = "Favorite Answer"
+                except Exception:
+                    pass
 
             state = buffer.state
 
             # ────────────────────────────────────────────────────────
-            # STATE 1: LISTENING — wait for wake word
+            # STATE 1: LISTENING — active follow-up (20s no-wake-word) OR wake word
             # ────────────────────────────────────────────────────────
             if state == BufferState.LISTENING:
+                remaining_win = (
+                    active_followup.ensure_post_tts_window(20.0)
+                    if active_followup is not None
+                    else None
+                )
+                if remaining_win is not None and active_followup is not None:
+                    show_voice_popup()
+                    set_voice_popup_status(f"Listening ({int(remaining_win)}s)...")
+                    raw_ans = _listen_raw(
+                        recognizer,
+                        timeout=remaining_win,
+                        phrase_time_limit=15.0,
+                    )
+
+                    if get_speaking():
+                        continue
+                    if raw_ans is SILENCE_TIMEOUT or not raw_ans:
+                        continue
+
+                    if active_followup.is_echo_of_question(raw_ans):
+                        print(Fore.YELLOW + f"[FollowUp] Ignored echo: '{raw_ans}'")
+                        continue
+
+                    is_w, _ = detector._is_wake_word(raw_ans)
+                    if is_w:
+                        stripped = detector._extract_command_from_wake(raw_ans)
+                        raw_ans = stripped or raw_ans
+
+                    if buffer.is_stop_command(raw_ans):
+                        print(Fore.RED + "[STOP] Stop command detected")
+                        buffer.force_stop()
+                        hide_voice_popup()
+                        show_idle_voice_popup()
+                        continue
+
+                    print(Fore.MAGENTA + f"{followup_label}: {raw_ans}")
+                    buffer.start_immediate_execution(raw_ans)
+                    with open(input_file, "w") as f:
+                        f.write(raw_ans)
+                    update_voice_text(raw_ans)
+                    set_voice_popup_status("Processing...")
+                    continue
+
                 command = detector.get_command()
 
                 if not command:
@@ -162,6 +236,11 @@ def listen():
                 # Check if execution already completed
                 if buffer.execution_done.is_set():
                     show_idle_voice_popup()
+                    continue
+
+                # During active email flow, do NOT merge interrupt speech; just wait cleanly
+                if flow_active:
+                    time.sleep(0.1)
                     continue
 
                 # Listen for interruptions (4 s timeout)

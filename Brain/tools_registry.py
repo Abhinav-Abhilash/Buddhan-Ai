@@ -6,10 +6,51 @@ Maps intent types to executable tool functions with validation.
 import sys
 import os
 from typing import Dict, Any, Callable, Optional, List, Union
+import random
+import re
 from dataclasses import dataclass, field
 
 # Add parent directory for imports
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def pick_favorite_song() -> str:
+    """Return one of the user's saved favorite songs (from MemoryManager or USER_PROFILE)."""
+    candidates = []
+    try:
+        from Brain.Memory.memory_manager import get_memory
+        mm = get_memory()
+        if mm.is_available():
+            for row in mm.get_all():
+                k = (row.get("key") or "").lower()
+                if "favorite_song" in k or "favourite_song" in k:
+                    val = (row.get("value") or "").strip()
+                    for part in re.split(r"\s*(?:,|;|\band\b)\s*", val, flags=re.I):
+                        part = part.strip(" .\"'")
+                        if part:
+                            candidates.append(part)
+    except Exception:
+        pass
+    if not candidates:
+        try:
+            from buddha_config import USER_PROFILE
+            favs = USER_PROFILE.get("favorite_songs") or []
+            if isinstance(favs, str):
+                candidates = [p.strip() for p in favs.split(",") if p.strip()]
+            else:
+                candidates = [str(p).strip() for p in favs if str(p).strip()]
+        except Exception:
+            pass
+    return random.choice(candidates) if candidates else ""
+
+
+def is_favorite_song_request(text: str) -> bool:
+    """Return True if the phrase asks to play the user's favorite song(s)."""
+    tl = (text or "").strip().lower()
+    return any(
+        phrase in tl
+        for phrase in ("favorite song", "favourite song", "my favorite", "my favourite", "fav song")
+    )
 
 
 @dataclass
@@ -75,6 +116,13 @@ class ToolsRegistry:
                 print(f"[Tools] Unknown mood '{mood}', playing default feel-good song")
                 return play_music_on_spotify("Three Little Birds Bob Marley")
             
+            # Resolve "play my favorite song" or empty request to saved favorite songs
+            if (not title and not mood) or is_favorite_song_request(title):
+                fav = pick_favorite_song()
+                if fav:
+                    print(f"[Tools] Playing saved favorite song: {fav}")
+                    return play_music_on_spotify(fav)
+
             # Normal case: we have a title
             if title:
                 artist = params.get("artist", "")
@@ -95,11 +143,49 @@ class ToolsRegistry:
         ))
         
         # Play Music - YouTube
+        def _play_youtube_resolved(params):
+            q = params.get("query", "")
+            if is_favorite_song_request(q):
+                fav = pick_favorite_song()
+                if fav:
+                    q = fav
+            return play_music_on_youtube(q)
+
         self.register(ToolDefinition(
             name="play_music_youtube",
             description="Play a song/video on YouTube",
-            handler=lambda params: play_music_on_youtube(params.get("query", "")),
+            handler=_play_youtube_resolved,
             required_params=["query"]
+        ))
+
+        # Background Music Controls (pause / resume / stop / next / status)
+        def _handle_music_control(params):
+            from Tools.Simple_Automations.music_player import get_music_player
+            player = get_music_player()
+            action = str(params.get("action", "status")).strip().lower()
+            dispatch = {
+                "pause": player.pause,
+                "resume": player.resume,
+                "unpause": player.resume,
+                "play": player.resume,
+                "toggle": player.toggle_pause,
+                "stop": player.stop,
+                "next": player.next_track,
+                "skip": player.next_track,
+                "status": player.now_playing,
+                "now_playing": player.now_playing,
+                "add_favorite": player.add_current_to_favorites,
+            }
+            fn = dispatch.get(action)
+            if fn is None:
+                return f"Unknown music action: {action}"
+            return fn()
+
+        self.register(ToolDefinition(
+            name="music_control",
+            description="Control background music playback (pause, resume, toggle, stop, next, status)",
+            handler=_handle_music_control,
+            required_params=["action"]
         ))
         
         # Open App
@@ -506,6 +592,20 @@ class ToolsRegistry:
             description="Control connected Android phone via mobile-mcp and ADB",
             handler=lambda params: self._handle_phone_control(params),
             required_params=["task"]
+        ))
+
+        self.register(ToolDefinition(
+            name="show_avatar",
+            description="Show BUDDHA's visual avatar/GIF popup on screen",
+            handler=lambda params: self._handle_show_avatar(params),
+            optional_params=["duration_ms"]
+        ))
+
+        self.register(ToolDefinition(
+            name="draft_email_flow",
+            description="Start or advance the guided conversational Gmail draft flow",
+            handler=lambda params: self._handle_draft_email_flow(params),
+            optional_params=["text"]
         ))
 
     def _handle_open_app(self, params: Dict, open_func: Callable):
@@ -971,14 +1071,19 @@ class ToolsRegistry:
         if result.get("status") == "error":
             raise ValueError(f"Gmail error: {result.get('error')}")
         
-        data = result["data"]
-        emails = data.get("emails", [])
+        data = result.get("data")
+        if isinstance(data, list):
+            emails = data
+            total_unread = len(emails)
+        else:
+            emails = (data or {}).get("emails", [])
+            total_unread = (data or {}).get("totalUnread", len(emails))
         
         if not emails:
             return json.dumps({
                 "emails": [],
                 "count": 0,
-                "totalUnread": data.get("totalUnread", 0),
+                "totalUnread": total_unread,
                 "summary": "No unread emails found."
             })
         
@@ -1067,14 +1172,19 @@ class ToolsRegistry:
         if cal_result.get("status") == "error":
             raise ValueError(f"Calendar error: {cal_result.get('error')}")
         
-        data = cal_result["data"]
-        events = data.get("events", [])
+        raw_data = cal_result.get("data")
+        if isinstance(raw_data, list):
+            data = {"events": list(raw_data)}
+        else:
+            data = dict(raw_data or {})
+        events = list(data.get("events", []))
         
         # 2. Try to get Google Tasks (best-effort — may not be deployed yet)
         try:
             tasks_result = client.tasks_get_today()
             if tasks_result.get("status") == "success":
-                tasks = tasks_result.get("data", {}).get("tasks", [])
+                raw_tasks = tasks_result.get("data")
+                tasks = raw_tasks if isinstance(raw_tasks, list) else (raw_tasks or {}).get("tasks", [])
                 # Convert tasks to event-like format and merge
                 for task in tasks:
                     events.append({
@@ -1577,6 +1687,17 @@ class ToolsRegistry:
         task = params.get("task", "")
         res = get_phone_agent().process(task, pre_parsed=params)
         return res.get("response", "Done.")
+
+    def _handle_show_avatar(self, params: Dict) -> str:
+        from UI.avatar_viewer import show_avatar_popup
+        dur = int(params.get("duration_ms") or 8000)
+        res = show_avatar_popup(duration_ms=dur)
+        return res.get("message", "Here I am.")
+
+    def _handle_draft_email_flow(self, params: Dict) -> str:
+        from Brain.email_flow import get_email_flow
+        text = params.get("text") or "write an email"
+        return get_email_flow().handle_turn(text).get("response", "")
 
     def register(self, tool: ToolDefinition):
         """Register a tool definition."""

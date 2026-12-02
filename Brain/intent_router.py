@@ -170,7 +170,131 @@ class IntentRouter:
         fast_wa = self._try_whatsapp_fast_path(user_input)
         if fast_wa:
             return self._handle_action(fast_wa, user_input)
-        # â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+        # ─────────────────────────────────────────────────────────────────────
+
+        # ── FAST PATH 2: Guided email-drafting flow (no local LLM classify) ──
+        try:
+            from Brain.email_flow import get_email_flow
+            ef = get_email_flow()
+            if ef.is_active() or ef.matches_trigger(user_input):
+                flow_res = ef.handle_turn(user_input)
+                resp_text = flow_res.get("response", "")
+                if resp_text:
+                    speak_async(resp_text)
+                return flow_res
+        except Exception as _ef_err:
+            _safe_print(f"[Router] Email flow error: {_ef_err}")
+
+        # ── FAST PATH 2B: Pending 'Add repeated song to favorites?' answer ────
+        try:
+            from Tools.Simple_Automations.favorite_songs import get_favorite_prompt
+            fpm = get_favorite_prompt()
+            if fpm.is_active():
+                fav_ans = fpm.handle_answer(user_input)
+                try:
+                    from Tools.Simple_Automations.music_player import get_music_player
+                    get_music_player()._refresh_state_safe()
+                except Exception:
+                    pass
+                resp_text = fav_ans.get("response", "")
+                if resp_text:
+                    speak_async(resp_text)
+                return fav_ans
+        except Exception as _fp_err:
+            _safe_print(f"[Router] Favorite prompt error: {_fp_err}")
+
+        # ── FAST PATH 3: Favorite song playback (prevent LLM example hallucination) ──
+        try:
+            from Brain.tools_registry import is_favorite_song_request
+            ul = (user_input or "").lower()
+            if "play" in ul and is_favorite_song_request(ul):
+                from Brain.intent_engine import IntentResult
+                if "youtube" in ul or "yt" in ul:
+                    fav_result = IntentResult(
+                        intent="PLAY_MEDIA",
+                        confidence=1.0,
+                        tool="play_music_youtube",
+                        params={"query": "my favorite song"},
+                        response=None,
+                        raw_output="favorite_song_fast_path",
+                    )
+                else:
+                    fav_result = IntentResult(
+                        intent="PLAY_MEDIA",
+                        confidence=1.0,
+                        tool="play_music_spotify",
+                        params={"title": "my favorite song"},
+                        response=None,
+                        raw_output="favorite_song_fast_path",
+                    )
+                return self._handle_action(fav_result, user_input)
+        except Exception:
+            pass
+
+        # ── FAST PATH 4: Deterministic background music controls ───────────────
+        try:
+            import re as _re
+            from Tools.Simple_Automations.music_player import get_music_player
+            from Brain.intent_engine import IntentResult
+
+            ul_clean = _re.sub(r"[^\w\s']", " ", (user_input or "").lower()).strip()
+            ul_clean = _re.sub(r"\s+", " ", ul_clean)
+            music_action = None
+
+            explicit_map = {
+                "pause music": "pause",
+                "pause the music": "pause",
+                "pause song": "pause",
+                "pause the song": "pause",
+                "pause playback": "pause",
+                "resume music": "resume",
+                "resume the music": "resume",
+                "resume song": "resume",
+                "resume the song": "resume",
+                "unpause music": "resume",
+                "unpause song": "resume",
+                "continue music": "resume",
+                "continue playing": "resume",
+                "stop music": "stop",
+                "stop the music": "stop",
+                "stop song": "stop",
+                "stop the song": "stop",
+                "stop playing": "stop",
+                "next song": "next",
+                "skip song": "next",
+                "skip this song": "next",
+                "next track": "next",
+                "play next song": "next",
+                "what song is playing": "status",
+                "what's playing": "status",
+                "whats playing": "status",
+                "current song": "status",
+                "now playing": "status",
+                "add this song to favorites": "add_favorite",
+                "add this song to my favorites": "add_favorite",
+                "add to favorites": "add_favorite",
+                "add to my favorites": "add_favorite",
+                "favorite this song": "add_favorite",
+                "save this song to favorites": "add_favorite",
+                "add current song to favorites": "add_favorite",
+            }
+            if ul_clean in explicit_map:
+                music_action = explicit_map[ul_clean]
+            elif ul_clean in ("pause", "resume", "unpause", "next", "skip") and get_music_player().is_active():
+                music_action = "next" if ul_clean in ("next", "skip") else ("resume" if ul_clean == "unpause" else ul_clean)
+
+            if music_action:
+                mc_result = IntentResult(
+                    intent="PLAY_MEDIA",
+                    confidence=1.0,
+                    tool="music_control",
+                    params={"action": music_action},
+                    response=None,
+                    raw_output="music_control_fast_path",
+                )
+                return self._handle_action(mc_result, user_input)
+        except Exception:
+            pass
 
         # HARDCODED RESEARCH TRIGGER (User Request: "paste teh promtp")
         if "research" in user_input.lower():
@@ -225,7 +349,16 @@ class IntentRouter:
     def _handle_action(self, result: IntentResult, user_input: str) -> Dict[str, Any]:
         """Execute a tool based on the intent. Routes to agents when appropriate."""
         tool_name = result.tool
-        params = result.params
+        params = dict(result.params or {})
+        try:
+            from Brain.tools_registry import is_favorite_song_request
+            if tool_name in ("play_music_spotify", "play_music_youtube") and is_favorite_song_request(user_input):
+                if tool_name == "play_music_youtube":
+                    params = {"query": "my favorite song"}
+                else:
+                    params = {"title": "my favorite song"}
+        except Exception:
+            pass
         
         print(f"[Router] Executing tool: {tool_name} with params: {params}")
         
@@ -357,7 +490,7 @@ class IntentRouter:
                     "response": tool_result,  # For chained task output extraction
                 }
 
-            elif tool_name in ["analyze_screen", "mic_control", "guide_ui", "click_ui", "gods_eye"]:
+            elif tool_name in ["analyze_screen", "mic_control", "guide_ui", "click_ui", "gods_eye", "show_avatar", "music_control"]:
                 response = tool_result if isinstance(tool_result, str) else str(tool_result)
                 speak_async(response)
                 if len(response) > 90:

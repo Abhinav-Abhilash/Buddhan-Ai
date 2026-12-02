@@ -394,3 +394,29 @@ def analyze_image(
         temperature=0.2,
         allow_ollama_fallback=False,
     )
+
+
+def embed_text(text: str, timeout: int = 10) -> Optional[List[float]]:
+    """Compute a semantic embedding vector via Gemini (returns None if unavailable)."""
+    api_key = _get_gemini_key()
+    clean = (text or "").strip()
+    if not api_key or not clean:
+        return None
+    try:
+        resp = requests.post(
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:embedContent",
+            params={"key": api_key},
+            json={
+                "model": "models/gemini-embedding-001",
+                "content": {"parts": [{"text": clean[:2000]}]},
+            },
+            timeout=timeout,
+        )
+        if resp.status_code != 200:
+            return None
+        values = (resp.json().get("embedding") or {}).get("values")
+        if isinstance(values, list) and values:
+            return [float(x) for x in values]
+    except Exception:
+        pass
+    return None

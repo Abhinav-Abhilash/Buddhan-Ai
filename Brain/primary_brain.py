@@ -273,6 +273,7 @@ class PrimaryBrain:
             "what is this video", "what am i looking at", "read my screen",
             "see my screen", "how do i ", "where is the ", "highlight ",
             "click the ", "click on ",
+            "show yourself", "reveal yourself", "your face", "your avatar",
         ]
         if any(s in input_lower for s in vision_ui_signals):
             return True
@@ -591,6 +592,15 @@ class PrimaryBrain:
         """
         # Step 0: Correct speech-to-text errors
         user_input, _ = self._correct_speech_errors(user_input)
+
+        # Step 0a: Active email-drafting flow or compose trigger bypasses local LLM steps
+        try:
+            from Brain.email_flow import get_email_flow
+            ef = get_email_flow()
+            if ef.is_active() or ef.matches_trigger(user_input):
+                return process_command(user_input)
+        except Exception:
+            pass
 
         # Step 0b: Detect ambiguous/nonsensical phrases
         ambiguity_question = self._detect_ambiguity(user_input)

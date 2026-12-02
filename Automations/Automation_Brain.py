@@ -348,11 +348,23 @@ def execute_command(action, target):
         print(f"Searching for: '{search_text}' on {site if site else 'current page'}...")
         search_on_page(search_text, site)
     elif action == "play_spotify":
+        try:
+            from Brain.tools_registry import is_favorite_song_request, pick_favorite_song
+            if is_favorite_song_request(target):
+                target = pick_favorite_song() or target
+        except Exception:
+            pass
         print(f"Playing '{target}' on Spotify...")
         speak_thread = threading.Thread(target=speak, args=("",))
         speak_thread.start()
         play_music_on_spotify(target)
     elif action == "play_youtube":
+        try:
+            from Brain.tools_registry import is_favorite_song_request, pick_favorite_song
+            if is_favorite_song_request(target):
+                target = pick_favorite_song() or target
+        except Exception:
+            pass
         print(f"Playing '{target}' on YouTube...")
         speak_thread = threading.Thread(target=speak, args=("",))
         speak_thread.start()
