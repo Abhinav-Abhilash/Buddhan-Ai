@@ -36,7 +36,7 @@ A modular personal AI assistant for Windows built with wake-word voice control (
   - **RAG Agent** (`Agents/RAG_Agent/`): Local PDF & document Q&A.
   - **Phone Agent** (`Agents/Phone_Agent/`): Android UI automation via `mobile-mcp`.
 - **Bridges & UI**:
-  - **PyQt6 UI** (`UI/voice_popup.py`, `UI/jarvis_ui.py`, `UI/ui_highlight_overlay.py`).
+  - **PyQt6 UI** (`UI/voice_popup.py`, `UI/buddha_ui.py`, `UI/ui_highlight_overlay.py`).
   - **Telegram Bot** (`telegram_bot.py`): Full text mirror of the voice brain pipeline.
   - **Google Workspace Bridge** (`apps_script/buddha_bridge.gs` + `Brain/google_workspace_client.py`): Gmail, Drive, Calendar, and Sheets via Google Apps Script.
   - **n8n Webhook Bridge** (`Automations/Webhooks/n8n_bridge.py`): Flask webhook server exposing `/webhook/buddha-brain`, `/webhook/buddha-response`, and `/health`.
@@ -218,7 +218,6 @@ buddha/
 ├── shared_state.py                   # Thread-safe UI/TTS/interrupt state
 ├── telegram_bot.py                   # Telegram extension sharing the voice brain pipeline
 ├── notification.py                   # Windows toast alert wrapper (winotify)
-├── main_trial.py                     # Minimal STT/TTS loop for testing
 ├── Modelfile                         # Custom Ollama system prompt definition
 ├── fix_ollama_gpu.ps1                # NVIDIA CUDA env cleanup helper script
 ├── Dockerfile / docker-compose.yml   # Containerized runtime setup
@@ -268,7 +267,7 @@ buddha/
 ├── UI/
 │   ├── ui_highlight_overlay.py       # PyQt6 transparent click-through glowing button highlight overlay
 │   ├── voice_popup.py                # Compact floating wake-word/results popup
-│   └── jarvis_ui.py                  # Full conversation status window
+│   └── buddha_ui.py                  # Full conversation status window
 ├── apps_script/
 │   └── buddha_bridge.gs              # Google Apps Script bridge code
 └── DATA/
@@ -298,6 +297,13 @@ buddha/
 - **Configurable execution**: Runs purely locally when `BUDDHA_LLM_PROVIDER=ollama` (or with no cloud keys set); when `GEMINI_API_KEY` / `OPENROUTER_API_KEY` is configured, prompts and on-demand screen captures for `analyze_screen` / UI target lookups are sent to that provider.
 - **Secrets protection**: `.env`, `credentials.json`, `token.json`, `service_account.json`, `.venv/`, `DATA/gods_eye_starlink.json`, and local `.db`/history logs are excluded via `.gitignore`. Never commit `.env`.
 - **Active window monitor**: `Tools/Simple_Automations/active_window.py` keeps window/browser context in RAM only; you can disable it by removing `start_window_monitor()` in `Buddha.py`.
+
+---
+
+## Credits
+
+- **Buddhan-Ai** by Abhinav Abhilash (`@Abhinav-Abhilash`) and AntiGravity Contributors.
+- Inspired by open-source assistant architectures including `pranithvelar/Jarvis` (MIT), `ankitjha67/JARVIS` (MIT), and `open-jarvis/OpenJarvis` (Apache-2.0). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ---
 

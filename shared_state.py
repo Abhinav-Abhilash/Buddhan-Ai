@@ -73,7 +73,7 @@ def clear_pending_command():
 
 
 # ============================================================================
-# JARVIS UI INTEGRATION
+# BUDDHA UI INTEGRATION
 # ============================================================================
 
 def set_buddha_state(state: str):
@@ -82,7 +82,7 @@ def set_buddha_state(state: str):
     with _lock:
         buddha_state = state
     try:
-        from UI.jarvis_ui import set_state
+        from UI.buddha_ui import set_state
         set_state(state)
     except:
         pass  # UI not available
@@ -97,7 +97,7 @@ def get_buddha_state() -> str:
 def ui_message(role: str, content: str):
     """Send a message to the UI."""
     try:
-        from UI.jarvis_ui import add_message
+        from UI.buddha_ui import add_message
         add_message(role, content)
     except:
         pass  # UI not available

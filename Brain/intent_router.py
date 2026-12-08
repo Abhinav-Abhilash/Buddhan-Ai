@@ -397,6 +397,8 @@ class IntentRouter:
             elif tool_name in ["gmail_check_unread", "gmail_summarize", "gmail_search"]:
                 import json
                 data = json.loads(tool_result)
+                if isinstance(data, list):
+                    data = {"emails": data, "count": len(data), "totalUnread": len(data)}
                 response = self._format_gmail_response(tool_name, data, user_input)
                 speak_async(response)
                 
@@ -455,6 +457,8 @@ class IntentRouter:
             elif tool_name == "drive_list":
                 import json
                 data = json.loads(tool_result)
+                if isinstance(data, list):
+                    data = {"files": data, "count": len(data)}
                 response = self._format_drive_response(data)
                 speak_async(response)
                 

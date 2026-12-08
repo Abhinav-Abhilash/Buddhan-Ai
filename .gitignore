@@ -25,4 +25,7 @@ DATA/music_state.json
 DATA/music_cmd.json
 DATA/song_history.json
 DATA/*.tmp.*
+input.txt
+screenshots/
+Agents/DATA/screenshots/
 chat_history.txt
