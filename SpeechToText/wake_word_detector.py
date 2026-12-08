@@ -98,28 +98,56 @@ class WakeWordDetector:
             except sr.WaitTimeoutError:
                 return None
         
-        # Process the audio
+        # Stage 1 + Stage 2 wake word pipeline
+        return self.process_captured_audio(audio)
+
+    def _stage1_acoustic_gate(self, audio: sr.AudioData) -> Tuple[bool, bytes, str]:
+        """Stage-1 local acoustic check before any cloud speech recognition."""
+        try:
+            pcm = audio.get_raw_data(convert_rate=16000, convert_width=2)
+        except Exception:
+            return True, b"", "raw_fallback"
+        from SpeechToText.voiceprint import passes_acoustic_wake_gate
+        ok, reason = passes_acoustic_wake_gate(pcm, sample_rate=16000)
+        return ok, pcm, reason
+
+    def process_captured_audio(self, audio: sr.AudioData) -> Optional[str]:
+        """Two-stage wake verification on captured AudioData (testable without mic)."""
+        gate_ok, pcm_16k, gate_reason = self._stage1_acoustic_gate(audio)
+        if not gate_ok:
+            print(Fore.LIGHTBLACK_EX + f"   [WakeGate] Skipped ASR ({gate_reason})")
+            return None
+
         start_time = time.time()
-        
         try:
             text = self.recognizer.recognize_google(audio).lower().strip()
             api_time = time.time() - start_time
             print(Fore.LIGHTBLACK_EX + f"   [API: {api_time:.2f}s] Heard: '{text}'")
-            
         except sr.UnknownValueError:
             return None
         except sr.RequestError as e:
             print(Fore.RED + f"[ERROR] API Error: {e}")
             return None
-        
-        # Check if it's a wake word
+
+        # Stage 2: Check wake phrase
         is_wake, confidence = self._is_wake_word(text)
-        
         if not is_wake:
-            # Not a wake word - show what we heard for debugging
             print(Fore.YELLOW + f"   (not wake word)")
             return None
-        
+
+        # Optional local MFCC voiceprint confirmation (only when enabled + enrolled)
+        try:
+            from SpeechToText.voiceprint import get_voiceprint_manager
+            vp = get_voiceprint_manager()
+            if vp.is_enabled() and vp.is_enrolled() and pcm_16k:
+                vp_ok, vp_score = vp.verify_audio(pcm_16k, sample_rate=16000)
+                if not vp_ok:
+                    print(Fore.YELLOW + f"   [Voiceprint] Speaker mismatch (score={vp_score:.2f})")
+                    return None
+                print(Fore.GREEN + f"   [Voiceprint] Verified (score={vp_score:.2f})")
+        except Exception as vp_err:
+            print(Fore.YELLOW + f"   [Voiceprint] Check skipped: {vp_err}")
+
         print(Fore.GREEN + f"Wake: '{text}' [{confidence:.0%}]")
         
         # INSTANT: Duck background audio so BUDDHA can be heard clearly

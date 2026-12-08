@@ -95,6 +95,7 @@ TOOL_TIERS: Dict[str, RiskTier] = {
     "undo_action": RiskTier.T1,
     "set_persona": RiskTier.T1,
     "reload_skills": RiskTier.T1,
+    "enroll_voice": RiskTier.T1,
 
     # T2: Consequential (writes, external sends/posts, browser typing, phone, shell default)
     "create_file": RiskTier.T2,

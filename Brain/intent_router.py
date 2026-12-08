@@ -536,6 +536,33 @@ class IntentRouter:
         except Exception as _s7_err:
             _safe_print(f"[Router] Stage 7 fast path error: {_s7_err}")
 
+        # ── FAST PATH 2K: Stage 8 Local Voiceprint & Barge-In Controls ──
+        try:
+            import re as _re_s8
+            ul_s8 = _re_s8.sub(r"[?!.]+$", "", (user_input or "").strip()).strip().lower()
+            if ul_s8 in ("enroll my voice", "enroll voice", "register my voice"):
+                from Brain.tools_registry import get_registry
+                msg = get_registry().execute("enroll_voice", {"action": "enroll"})
+                speak_async(str(msg))
+                return {"status": "success", "intent": "VOICEPRINT_ENROLL", "response": str(msg)}
+            if ul_s8 in ("enable voiceprint", "turn on voiceprint"):
+                from Brain.tools_registry import get_registry
+                msg = get_registry().execute("enroll_voice", {"action": "enable"})
+                speak_async(str(msg))
+                return {"status": "success", "intent": "VOICEPRINT_ENABLE", "response": str(msg)}
+            if ul_s8 in ("disable voiceprint", "turn off voiceprint"):
+                from Brain.tools_registry import get_registry
+                msg = get_registry().execute("enroll_voice", {"action": "disable"})
+                speak_async(str(msg))
+                return {"status": "success", "intent": "VOICEPRINT_DISABLE", "response": str(msg)}
+            if ul_s8 in ("voiceprint status", "voice print status"):
+                from Brain.tools_registry import get_registry
+                msg = get_registry().execute("enroll_voice", {"action": "status"})
+                speak_async(str(msg))
+                return {"status": "success", "intent": "VOICEPRINT_STATUS", "response": str(msg)}
+        except Exception as _s8_err:
+            _safe_print(f"[Router] Stage 8 fast path error: {_s8_err}")
+
         # ── FAST PATH 3: Favorite song playback (prevent LLM example hallucination) ──
         try:
             from Brain.tools_registry import is_favorite_song_request

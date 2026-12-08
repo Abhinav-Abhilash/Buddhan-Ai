@@ -755,6 +755,15 @@ class ToolsRegistry:
             optional_params=[]
         ))
 
+        # ===== STAGE 8: VOICEPRINT ENROLLMENT =====
+
+        self.register(ToolDefinition(
+            name="enroll_voice",
+            description="Enroll local MFCC speaker voiceprint (5 local samples; never leaves device)",
+            handler=lambda params: self._handle_enroll_voice(params),
+            optional_params=["action"]
+        ))
+
         # Load configured optional MCP tools cleanly without delaying startup when none configured
         try:
             from Tools.MCP.mcp_client import get_configurable_mcp_client, load_mcp_server_configs
@@ -2042,6 +2051,19 @@ class ToolsRegistry:
             added = mcp_client.register_into_registry(self)
             return f"{s_msg} Registered {len(added)} MCP tool(s) from {n_srv} server(s)."
         return s_msg
+
+    def _handle_enroll_voice(self, params: Dict) -> str:
+        from SpeechToText.voiceprint import get_voiceprint_manager
+        vp = get_voiceprint_manager()
+        act = str(params.get("action") or "enroll").strip().lower()
+        if act == "enable":
+            return vp.set_enabled(True)
+        if act == "disable":
+            return vp.set_enabled(False)
+        if act == "status":
+            return f"Voiceprint enrolled={vp.is_enrolled()}, enabled={vp.is_enabled()}."
+        ok, msg = vp.enroll_interactive(num_samples=5)
+        return msg
 
     def register(self, tool: ToolDefinition):
         """Register a tool definition."""

@@ -123,6 +123,18 @@ def listen():
                 tts_busy = get_speaking()
 
             if tts_busy:
+                try:
+                    from SpeechToText.voiceprint import is_barge_in_enabled, should_trigger_barge_in
+                    if is_barge_in_enabled():
+                        with sr.Microphone(sample_rate=16000) as _bi_src:
+                            _bi_audio = recognizer.listen(_bi_src, timeout=0.25, phrase_time_limit=0.45)
+                        if should_trigger_barge_in(_bi_audio.get_raw_data(convert_rate=16000, convert_width=2)):
+                            from TextToSpeech.Fast_DF_TTS import request_tts_stop
+                            print(Fore.YELLOW + "[Barge-In] Speech detected -> stopping TTS")
+                            request_tts_stop()
+                            continue
+                except Exception:
+                    pass
                 time.sleep(0.1)
                 continue
 
