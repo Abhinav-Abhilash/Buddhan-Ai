@@ -52,6 +52,34 @@ def _parse_allowed_ids() -> Set[int]:
 
 
 ALLOWED_USER_IDS = _parse_allowed_ids()
+_known_chat_ids: Set[int] = set(ALLOWED_USER_IDS)
+_env_chat = (os.getenv("TELEGRAM_CHAT_ID") or "").strip()
+if _env_chat.isdigit():
+    _known_chat_ids.add(int(_env_chat))
+
+
+def notify_telegram_users(message: str) -> bool:
+    """Push an async completion notification to known Telegram chat IDs."""
+    token = (os.getenv("TELEGRAM_BOT_TOKEN") or BOT_TOKEN or "").strip()
+    if not token or not message or "YOUR_" in token:
+        return False
+    targets = set(_known_chat_ids)
+    if not targets:
+        return False
+    import requests
+    sent_any = False
+    for cid in list(targets):
+        try:
+            r = requests.post(
+                f"https://api.telegram.org/bot{token}/sendMessage",
+                json={"chat_id": cid, "text": str(message)[:4000]},
+                timeout=8,
+            )
+            if r.status_code == 200:
+                sent_any = True
+        except Exception:
+            pass
+    return sent_any
 
 logging.basicConfig(format="[Telegram] %(message)s", level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -262,6 +290,8 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not _is_authorized(update):
         await update.message.reply_text("Unauthorized user.")
         return
+    if update.effective_chat:
+        _known_chat_ids.add(update.effective_chat.id)
     user = update.effective_user
     uid_note = f"\nYour Telegram ID: {user.id} (set TELEGRAM_ALLOWED_USER_IDS={user.id} in .env to lock access)" if not ALLOWED_USER_IDS else ""
     await update.message.reply_text(
@@ -375,6 +405,8 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not _is_authorized(update):
         await update.message.reply_text("Unauthorized user.")
         return
+    if update.effective_chat:
+        _known_chat_ids.add(update.effective_chat.id)
 
     user_input = (update.message.text or "").strip()
     if not user_input:

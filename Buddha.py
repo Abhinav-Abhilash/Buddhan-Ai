@@ -210,6 +210,15 @@ def start_buddha_threads():
         print("[BUDDHA] Proactive scheduler active")
     except Exception as e:
         print(f"[BUDDHA] Scheduler skipped: {e}")
+
+    # Resume any checkpointed Stage 5 background tasks interrupted by restart/crash
+    try:
+        from Brain.background_tasks import get_task_runner
+        resumed = get_task_runner().resume_pending_tasks()
+        if resumed:
+            print(f"[BUDDHA] Resumed {resumed} checkpointed background task(s)")
+    except Exception as e:
+        print(f"[BUDDHA] Background task resume skipped: {e}")
     
     return t1, t2, t3
 

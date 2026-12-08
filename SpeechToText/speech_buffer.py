@@ -143,6 +143,12 @@ class SpeechBuffer:
                 return
         except Exception:
             pass
+        try:
+            from Brain.background_tasks import get_plan_gate
+            if get_plan_gate().is_active():
+                return
+        except Exception:
+            pass
 
         with self._lock:
             self._cancel_event.set()
@@ -201,6 +207,21 @@ class SpeechBuffer:
         try:
             from Tools.Simple_Automations.favorite_songs import get_favorite_prompt
             get_favorite_prompt().reset()
+        except Exception:
+            pass
+        try:
+            from Brain.policy import get_approval_manager
+            get_approval_manager().reset()
+        except Exception:
+            pass
+        try:
+            from Brain.outbox import get_outbox
+            get_outbox().reset_followup()
+        except Exception:
+            pass
+        try:
+            from Brain.background_tasks import get_plan_gate
+            get_plan_gate().reset()
         except Exception:
             pass
 

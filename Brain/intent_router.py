@@ -364,6 +364,61 @@ class IntentRouter:
         except Exception as _s4_err:
             _safe_print(f"[Router] Stage 4 fast path error: {_s4_err}")
 
+        # ── FAST PATH 2H: Stage 5 Plan Gate, Background Tasks & Deep Research ──
+        try:
+            import re as _re_s5
+            from Brain.background_tasks import get_plan_gate, get_task_runner
+            from Brain.research import make_research_runner
+
+            pg = get_plan_gate()
+            if pg.is_active():
+                pg_res = pg.handle_answer(user_input)
+                if pg_res.get("response"):
+                    speak_async(pg_res["response"])
+                return pg_res
+
+            ul_s5 = _re_s5.sub(r"[?!.]+$", "", (user_input or "").strip()).strip()
+            ul_s5_l = ul_s5.lower()
+
+            if ul_s5_l in ("no plans", "disable plans", "skip plans"):
+                pg.set_no_plans(True)
+                msg = "Okay, Plan Mode is disabled."
+                speak_async(msg)
+                return {"status": "success", "intent": "PLAN_MODE", "response": msg}
+
+            if ul_s5_l in ("enable plans", "use plans"):
+                pg.set_no_plans(False)
+                msg = "Okay, Plan Mode is enabled for complex or T2+ tasks."
+                speak_async(msg)
+                return {"status": "success", "intent": "PLAN_MODE", "response": msg}
+
+            if ul_s5_l in ("task status", "background task status", "show tasks", "check tasks"):
+                msg = get_task_runner().status_summary()
+                show_results_in_popup("Background Tasks", msg)
+                speak_async(msg.splitlines()[0])
+                return {"status": "success", "intent": "TASK_STATUS", "response": msg}
+
+            m_ctask = _re_s5.match(r"^cancel\s+(?:background\s+)?task(?:\s+#?(\d+))?$", ul_s5_l)
+            if m_ctask:
+                tid = int(m_ctask.group(1)) if m_ctask.group(1) else None
+                msg = get_task_runner().cancel(tid)
+                speak_async(msg)
+                return {"status": "success", "intent": "TASK_CANCEL", "response": msg}
+
+            m_bg_res = _re_s5.match(
+                r"^(?:deep\s+)?research\s+(.+?)\s+and\s+(?:tell|notify|let)\s+me\s+(?:when\s+)?(?:done|finished|ready)$",
+                ul_s5,
+                flags=_re_s5.I,
+            ) or _re_s5.match(r"^deep\s+research\s+(.+)$", ul_s5, flags=_re_s5.I)
+            if m_bg_res:
+                topic = m_bg_res.group(1).strip()
+                tid = get_task_runner().start_background("deep_research", topic, make_research_runner(topic), total_steps=4)
+                msg = f"Started background research #{tid} on '{topic}'. Say 'task status' anytime; I'll announce when it finishes."
+                speak_async(msg)
+                return {"status": "success", "intent": "DEEP_RESEARCH", "task_id": tid, "response": msg}
+        except Exception as _s5_err:
+            _safe_print(f"[Router] Stage 5 fast path error: {_s5_err}")
+
         # ── FAST PATH 3: Favorite song playback (prevent LLM example hallucination) ──
         try:
             from Brain.tools_registry import is_favorite_song_request
@@ -806,6 +861,7 @@ class IntentRouter:
                 "shell_run", "file_delete", "file_write", "file_move", "file_copy",
                 "undo_action", "query_action_log",
                 "morning_briefing", "scheduler_manage", "run_routine",
+                "deep_research", "task_status", "cancel_task",
             ]:
                 response = tool_result if isinstance(tool_result, str) else str(tool_result)
                 speak_async(response)

@@ -171,6 +171,16 @@ def listen():
                 except Exception:
                     pass
 
+            if active_followup is None:
+                try:
+                    from Brain.background_tasks import get_plan_gate
+                    pg = get_plan_gate()
+                    if pg.is_active():
+                        active_followup = pg
+                        followup_label = "Plan Answer"
+                except Exception:
+                    pass
+
             state = buffer.state
 
             # ────────────────────────────────────────────────────────

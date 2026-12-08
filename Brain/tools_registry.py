@@ -693,6 +693,29 @@ class ToolsRegistry:
             required_params=["name"]
         ))
 
+        # ===== STAGE 5: BACKGROUND TASKS & DEEP RESEARCH =====
+
+        self.register(ToolDefinition(
+            name="deep_research",
+            description="Run multi-step cited deep research in background and save markdown report under research/",
+            handler=lambda params: self._handle_deep_research(params),
+            required_params=["topic"]
+        ))
+
+        self.register(ToolDefinition(
+            name="task_status",
+            description="Show status of checkpointed background tasks",
+            handler=lambda params: self._handle_task_status(params),
+            optional_params=[]
+        ))
+
+        self.register(ToolDefinition(
+            name="cancel_task",
+            description="Cancel a running background task",
+            handler=lambda params: self._handle_cancel_task(params),
+            optional_params=["id"]
+        ))
+
     def _handle_open_app(self, params: Dict, open_func: Callable):
         """Handle opening single or multiple apps with outcome verification."""
         from Brain.guards import OutcomeVerifier
@@ -1925,6 +1948,22 @@ class ToolsRegistry:
     def _handle_run_routine(self, params: Dict) -> str:
         from Brain.routines import get_routines_manager
         return get_routines_manager().run(str(params.get("name", ""))).get("response", "")
+
+    def _handle_deep_research(self, params: Dict) -> str:
+        from Brain.background_tasks import get_task_runner
+        from Brain.research import make_research_runner
+        topic = str(params.get("topic") or "").strip()
+        tid = get_task_runner().start_background("deep_research", topic, make_research_runner(topic), total_steps=4)
+        return f"Started background deep research #{tid} on '{topic}'. I'll notify you when done."
+
+    def _handle_task_status(self, params: Dict) -> str:
+        from Brain.background_tasks import get_task_runner
+        return get_task_runner().status_summary()
+
+    def _handle_cancel_task(self, params: Dict) -> str:
+        from Brain.background_tasks import get_task_runner
+        tid = params.get("id")
+        return get_task_runner().cancel(int(tid) if tid else None)
 
     def register(self, tool: ToolDefinition):
         """Register a tool definition."""

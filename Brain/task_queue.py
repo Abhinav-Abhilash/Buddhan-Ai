@@ -1092,9 +1092,9 @@ class TaskExecutor:
         
         return tasks
     
-    def process_input(self, user_input: str) -> Dict[str, Any]:
+    def process_input(self, user_input: str, _plan_approved: bool = False) -> Dict[str, Any]:
         """
-        Main entry point: decompose -> queue -> execute -> aggregate.
+        Main entry point: decompose -> optional Plan Mode gate -> queue -> execute -> aggregate.
         
         Handles both independent (parallel) and chained (sequential) workflows.
         """
@@ -1111,6 +1111,27 @@ class TaskExecutor:
 
         # Step 1: Decompose
         tasks = self._decomposer.decompose(user_input)
+
+        # Stage 5 selective Plan Mode gate (only for T2+ steps, research, or long tasks)
+        if not _plan_approved:
+            try:
+                from Brain.background_tasks import get_plan_gate
+                gate = get_plan_gate()
+                step_texts = [t.text for t in tasks]
+                if gate.should_require_plan(user_input, step_texts):
+                    plan_res = gate.propose(
+                        step_texts,
+                        on_confirm=lambda: self.process_input(user_input, _plan_approved=True),
+                    )
+                    try:
+                        from TextToSpeech.Fast_DF_TTS import speak
+                        import threading as _th
+                        _th.Thread(target=speak, args=(plan_res["response"],), daemon=True).start()
+                    except Exception:
+                        pass
+                    return plan_res
+            except Exception as _pl_err:
+                _safe_print(f"[TaskExecutor] Plan gate skipped: {_pl_err}")
         
         # Step 2: Single task -- execute directly (no queue overhead)
         if len(tasks) == 1:
