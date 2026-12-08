@@ -67,3 +67,20 @@ USER_PROFILE = {
     "favorite_songs": ["Rehbarra", "Naina by Aayu"],
     "language": "English",
 }
+
+# UI Orb State Colours (single source of truth for VoicePopup + BuddhaOrb)
+ORB_STATE_COLORS = {
+    "idle": "#3b82f6",       # blue
+    "listening": "#06b6d4",  # cyan
+    "working": "#f59e0b",    # amber
+    "speaking": "#22c55e",   # green
+    "error": "#ef4444",      # red
+}
+
+
+def get_orb_color(state: str) -> str:
+    """Resolve orb hex color from ORB_STATE_COLORS, mapping aliases like 'processing' -> 'working'."""
+    key = (state or "idle").strip().lower()
+    if key == "processing":
+        key = "working"
+    return ORB_STATE_COLORS.get(key, ORB_STATE_COLORS["idle"])

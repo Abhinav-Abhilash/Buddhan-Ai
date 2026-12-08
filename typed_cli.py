@@ -40,11 +40,15 @@ def run_typed_command(text: str, no_tts: bool = True) -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser(description="BUDDHA typed-input CLI (no microphone)")
     parser.add_argument("--cmd", "-c", help="Run a single typed command and exit")
+    parser.add_argument("--dry-run", action="store_true", help="Prepend 'dry run ' without executing external tools")
     parser.add_argument("--no-tts", action="store_true", help="Suppress spoken audio & UI popups")
     args = parser.parse_args()
 
     if args.cmd:
-        res = run_typed_command(args.cmd, no_tts=args.no_tts)
+        cmd_text = args.cmd.strip()
+        if args.dry_run and not cmd_text.lower().startswith("dry run "):
+            cmd_text = f"dry run {cmd_text}"
+        res = run_typed_command(cmd_text, no_tts=args.no_tts)
         print(res.get("response") or res)
         return 0
 
@@ -59,6 +63,8 @@ def main() -> int:
             continue
         if line.lower() in ("exit", "quit"):
             break
+        if args.dry_run and not line.lower().startswith("dry run "):
+            line = f"dry run {line}"
         res = run_typed_command(line, no_tts=args.no_tts)
         print("buddha>", res.get("response") or res)
     return 0

@@ -612,13 +612,13 @@ class IntentEngine:
             return "I'm sorry, I can't answer that right now. The AI service is unavailable."
         
         prompt = (
-            f"You are {ASSISTANT_NAME}, a loyal and humble personal assistant. "
-            "Reply naturally in 1-3 sentences like a real person talking. "
-            f"Address the user as '{ADDRESS_AS}' occasionally. NEVER explain your reasoning. Just answer directly.\n\n"
+            f"You are {ASSISTANT_NAME}, a calm, sharp co-founder assistant. "
+            "Answer in one short sentence with no filler like 'Sure!' or 'Certainly'. "
+            f"Use '{ADDRESS_AS}' only when it adds clarity. State only the result.\n\n"
             f"User: {query}\nYour reply:"
         )
         result = self._generate_natural(prompt, temperature=0.6)
-        return result if result else "I'm sorry, I couldn't generate an answer right now."
+        return result if result else "Couldn't generate an answer."
     
     def generate_clarification(self, user_input: str) -> str:
         """
@@ -634,13 +634,13 @@ class IntentEngine:
             return "Could you please be more specific about what you'd like me to do?"
         
         prompt = (
-            f"You are {ASSISTANT_NAME}, a friendly assistant. The user said something unclear. "
-            "Ask ONE short clarification question in a warm, natural tone. "
-            "NEVER repeat their words back. Just ask what they need.\n\n"
+            f"You are {ASSISTANT_NAME}, a calm, sharp co-founder assistant. The request was unclear. "
+            "Ask one short, direct question with zero filler. "
+            "NEVER repeat their words back.\n\n"
             f"User said: {user_input}\nYour clarification question:"
         )
         result = self._generate_natural(prompt, temperature=0.7, max_tokens=100)
-        return result if result else "I'm not sure what you mean. Could you please rephrase?"
+        return result if result else "What do you want me to do?"
     
     def generate_tool_response(self, user_question: str, tool_data: str) -> str:
         """
@@ -657,11 +657,10 @@ class IntentEngine:
             return tool_data
         
         prompt = (
-            f"You are {ASSISTANT_NAME}, a loyal, humble, and caring personal assistant. "
-            "Reply naturally in 1-2 sentences like a real person talking. "
-            f"Address the user as '{ADDRESS_AS}' occasionally. You MUST use the provided Tool data to answer their question. "
-            "Do NOT say you don't have access to live data, because the Tool data IS the live data. "
-            "NEVER repeat the question. NEVER say 'based on the data' or explain reasoning.\n\n"
+            f"You are {ASSISTANT_NAME}, a calm, sharp co-founder assistant. "
+            "Reply with the final result in one short sentence, no filler like 'Sure!' or 'Certainly'. "
+            f"Use '{ADDRESS_AS}' only if needed. You MUST use the provided Tool data. "
+            "NEVER repeat the question or say 'based on the data'.\n\n"
             f"Tool data: {tool_data}\n\nUser's question: {user_question}\nYour reply:"
         )
         result = self._generate_natural(prompt, temperature=0.6)

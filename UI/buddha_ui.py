@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from enum import Enum
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from buddha_config import ASSISTANT_NAME, WAKE_WORD
+from buddha_config import ASSISTANT_NAME, WAKE_WORD, ORB_STATE_COLORS, get_orb_color
 
 try:
     from PyQt6.QtWidgets import (
@@ -36,8 +36,10 @@ except ImportError:
 class BuddhaState(Enum):
     IDLE = "idle"
     LISTENING = "listening"
+    WORKING = "working"
     PROCESSING = "processing"
     SPEAKING = "speaking"
+    ERROR = "error"
 
 
 @dataclass
@@ -118,23 +120,11 @@ class BuddhaOrb(QWidget):
         import math
         pulse = 0.5 + 0.5 * math.sin(self._pulse_value)
         
-        # Colors based on state
-        if self._state == BuddhaState.LISTENING:
-            color1 = QColor(Colors.GREEN)
-            color2 = QColor(Colors.CYAN)
-            outer_glow = QColor(Colors.GREEN)
-        elif self._state == BuddhaState.PROCESSING:
-            color1 = QColor(Colors.ORANGE)
-            color2 = QColor(Colors.PINK)
-            outer_glow = QColor(Colors.ORANGE)
-        elif self._state == BuddhaState.SPEAKING:
-            color1 = QColor(Colors.PURPLE)
-            color2 = QColor(Colors.PINK)
-            outer_glow = QColor(Colors.PURPLE)
-        else:  # IDLE
-            color1 = QColor(Colors.CYAN)
-            color2 = QColor(Colors.PURPLE)
-            outer_glow = QColor(Colors.CYAN)
+        # Colors based on single ORB_STATE_COLORS config dict
+        base_hex = get_orb_color(self._state.value)
+        color1 = QColor(base_hex)
+        color2 = color1.darker(125)
+        outer_glow = QColor(base_hex)
         
         # Outer glow rings (animated)
         if self._state != BuddhaState.IDLE:
@@ -427,27 +417,25 @@ class BuddhaWindow(QMainWindow):
         state_map = {
             "idle": BuddhaState.IDLE,
             "listening": BuddhaState.LISTENING,
-            "processing": BuddhaState.PROCESSING,
-            "speaking": BuddhaState.SPEAKING
+            "working": BuddhaState.WORKING,
+            "processing": BuddhaState.WORKING,
+            "speaking": BuddhaState.SPEAKING,
+            "error": BuddhaState.ERROR,
         }
-        state = state_map.get(state_name.lower(), BuddhaState.IDLE)
+        state = state_map.get((state_name or "idle").lower(), BuddhaState.IDLE)
         self.orb.set_state(state)
         
-        # Update status label
-        status_colors = {
-            BuddhaState.IDLE: Colors.TEXT_MUTED,
-            BuddhaState.LISTENING: Colors.GREEN,
-            BuddhaState.PROCESSING: Colors.ORANGE,
-            BuddhaState.SPEAKING: Colors.PURPLE
-        }
+        # Update status label using the single ORB_STATE_COLORS config dict
         status_text = {
             BuddhaState.IDLE: "● IDLE",
             BuddhaState.LISTENING: "● LISTENING",
-            BuddhaState.PROCESSING: "● PROCESSING",
-            BuddhaState.SPEAKING: "● SPEAKING"
+            BuddhaState.WORKING: "● WORKING",
+            BuddhaState.PROCESSING: "● WORKING",
+            BuddhaState.SPEAKING: "● SPEAKING",
+            BuddhaState.ERROR: "● ERROR",
         }
         self.status_label.setText(status_text[state])
-        self.status_label.setStyleSheet(f"color: {status_colors[state]}; background: transparent;")
+        self.status_label.setStyleSheet(f"color: {get_orb_color(state.value)}; background: transparent;")
         
     def add_message(self, role: str, content: str):
         """Thread-safe message addition."""

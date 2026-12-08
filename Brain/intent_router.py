@@ -70,22 +70,52 @@ class IntentRouter:
         r'^whatsapp\s+(\w+)\s+saying\s+(.+)$',
         _re.IGNORECASE | _re.DOTALL
     )
+    _WA_NATURAL_RE = _re.compile(
+        r'^(?:please\s+)?(?:send\s+(?:a\s+)?whatsapp(?:\s+message)?\s+to|whatsapp\s+(?:message\s+)?to)\s+([A-Za-z0-9_ .-]+?)\s+saying\s+(.+)$',
+        _re.IGNORECASE | _re.DOTALL
+    )
+
+    @staticmethod
+    def build_action_narration(tool_name: str, params: Optional[Dict[str, Any]] = None) -> list:
+        """Deterministic zero-LLM ordered first-person narration lines for live/dry-run actions."""
+        p = params or {}
+        if tool_name in ("send_whatsapp", "whatsapp_chat"):
+            contact = str(p.get("contact") or p.get("target") or "contact").strip()
+            return [
+                "Opening WhatsApp.",
+                f"Finding the chat with {contact}.",
+                "Typing the message.",
+                "Sent.",
+            ]
+        if tool_name in ("gmail_send", "gmail_send_draft"):
+            target = str(p.get("to") or p.get("draft_id") or "recipient").strip()
+            return [
+                "Opening Gmail.",
+                f"Drafting the email to {target}.",
+                "Sent.",
+            ]
+        if tool_name in ("file_delete", "drive_delete_file", "gmail_delete_draft"):
+            target = str(p.get("path") or p.get("file_path") or p.get("file_id") or "item").strip()
+            return [
+                f"Checking {target}.",
+                "Deleting item.",
+                "Done.",
+            ]
+        if tool_name in ("webhook_post", "send_to_n8n"):
+            return ["Preparing request.", "Sending post.", "Done."]
+        return []
 
     def _try_whatsapp_fast_path(self, user_input: str):
         """
-        Regex-only shortcut for chained WhatsApp send commands.
+        Regex-only shortcut for WhatsApp send commands.
 
-        Detects: "whatsapp <contact> saying <message>"
+        Detects:
+          - "whatsapp <contact> saying <message>"
+          - "send a WhatsApp to <contact> saying <message>"
         Returns an IntentResult if matched, or None to fall through to LLM.
-
-        Why this exists:
-          When a chained task produces search results and rewrites the task as
-          "whatsapp CONTACT_NAME_TWO saying Found 5 GitHub repos...", the 1100-char
-          pipe-heavy payload confuses the LLM JSON generator, producing
-          UNKNOWN intent and wasting 100+ seconds.  This pure-regex path is
-          O(1) and never fails.
         """
-        m = self._WA_FAST_RE.match(user_input.strip())
+        txt = (user_input or "").strip()
+        m = self._WA_FAST_RE.match(txt) or self._WA_NATURAL_RE.match(txt)
         if not m:
             return None
         contact = m.group(1).strip()
@@ -226,14 +256,20 @@ class IntentRouter:
             import re as _re_ob
             from Brain.outbox import get_outbox
             ob = get_outbox()
-            if ob.is_followup_active():
+            ul_ob = _re_ob.sub(r"[?!.]+$", "", (user_input or "").strip()).strip()
+            ul_ob_l = ul_ob.lower()
+
+            is_explicit_outbox_cmd = bool(
+                ul_ob_l in ("show outbox", "open outbox", "outbox", "check outbox", "list outbox", "approve all")
+                or _re_ob.match(r"^(?:approve|reject|discard|cancel|edit)\s+(?:item\s+|#)?\d+", ul_ob_l)
+            )
+            if ob.is_followup_active() and not (is_explicit_outbox_cmd and ob.get_followup_mode() == "confirm_item"):
                 ob_res = ob.handle_followup(user_input)
                 if ob_res.get("response"):
                     speak_async(ob_res["response"])
                 return ob_res
-
-            ul_ob = _re_ob.sub(r"[?!.]+$", "", (user_input or "").strip()).strip()
-            ul_ob_l = ul_ob.lower()
+            if is_explicit_outbox_cmd and ob.get_followup_mode() == "confirm_item":
+                ob.reset_followup()
             if ul_ob_l in ("show outbox", "open outbox", "outbox", "check outbox", "list outbox"):
                 txt = ob.format_outbox()
                 show_results_in_popup("Approval Outbox", txt)
@@ -305,7 +341,7 @@ class IntentRouter:
             if ul_m in ("use the best model for this", "use strong model", "use best model"):
                 from Brain.router import get_model_router
                 get_model_router().set_force_strong_next(True)
-                msg = "Okay, I'll use the strongest available model for your next request."
+                msg = "Using the strongest model next."
                 speak_async(msg)
                 return {"status": "success", "intent": "MODEL_OVERRIDE", "response": msg}
         except Exception as _s3_err:
@@ -477,9 +513,9 @@ class IntentRouter:
                 return {"status": "success", "intent": "PERSONA_LIST", "response": msg}
 
             m_persona = (
-                _re_s6.match(r"^(?:switch(?:\s+persona)?\s+to|use|set)\s+(study\s+buddy|formal|short\s+answers|default)(?:\s+(?:mode|persona))?$", ul_s6_l)
-                or _re_s6.match(r"^(?:switch\s+to\s+|set\s+|use\s+)?(study\s+buddy|formal|short\s+answers|default)\s+(?:persona|mode)$", ul_s6_l)
-                or _re_s6.match(r"^(study\s+buddy|formal|short\s+answers|default)\s+persona$", ul_s6_l)
+                _re_s6.match(r"^(?:switch(?:\s+persona)?\s+to|use|set)\s+(cofounder|co[- ]?founder|study\s+buddy|formal|short\s+answers|default)(?:\s+(?:mode|persona))?$", ul_s6_l)
+                or _re_s6.match(r"^(?:switch\s+to\s+|set\s+|use\s+)?(cofounder|co[- ]?founder|study\s+buddy|formal|short\s+answers|default)\s+(?:persona|mode)$", ul_s6_l)
+                or _re_s6.match(r"^(cofounder|co[- ]?founder|study\s+buddy|formal|short\s+answers|default)\s+persona$", ul_s6_l)
                 or _re_s6.match(r"^(short\s+answers)$", ul_s6_l)
             )
             if m_persona:
@@ -560,6 +596,10 @@ class IntentRouter:
                 msg = get_registry().execute("enroll_voice", {"action": "status"})
                 speak_async(str(msg))
                 return {"status": "success", "intent": "VOICEPRINT_STATUS", "response": str(msg)}
+            if ul_s8 in ("voice test", "test voice", "test voices"):
+                from TextToSpeech.Fast_DF_TTS import run_voice_test
+                vt = run_voice_test()
+                return vt
         except Exception as _s8_err:
             _safe_print(f"[Router] Stage 8 fast path error: {_s8_err}")
 
@@ -769,6 +809,20 @@ class IntentRouter:
             return {"status": "dry_run", "tool": None, "response": msg}
 
         info = format_dry_run(resolved_tool, resolved_params)
+        lines = self.build_action_narration(resolved_tool, resolved_params)
+        if lines:
+            from Brain.outbox import OUTBOX_REQUIRED_TOOLS, build_irreversible_confirm_prompt
+            if resolved_tool in OUTBOX_REQUIRED_TOOLS:
+                target = str(
+                    resolved_params.get("contact")
+                    or resolved_params.get("to")
+                    or resolved_params.get("path")
+                    or resolved_tool
+                )
+                confirm_line = build_irreversible_confirm_prompt(resolved_tool, target, resolved_params)
+                info["confirm_prompt"] = confirm_line
+            info["lines"] = lines
+            info["response"] = info["response"] + "\n" + "\n".join(lines)
         speak_async(info["response"])
         return info
 
@@ -811,6 +865,7 @@ class IntentRouter:
 
                 # Stage 2: Route every send/post/delete action through persistent Outbox
                 if tool_name in OUTBOX_REQUIRED_TOOLS:
+                    from Brain.outbox import build_irreversible_confirm_prompt
                     if tool_name == "file_delete":
                         raw_p = str(params.get("path") or params.get("file_path") or "").strip()
                         p_ok, p_err, _ = validate_delete_path(raw_p)
@@ -831,7 +886,8 @@ class IntentRouter:
                         or tool_name
                     )
                     preview = str(params.get("message") or params.get("body") or params.get("subject") or target)[:140]
-                    oid = get_outbox().enqueue(
+                    ob = get_outbox()
+                    oid = ob.enqueue(
                         kind=tool_name,
                         tool=tool_name,
                         target=target,
@@ -840,7 +896,8 @@ class IntentRouter:
                         subject=str(params.get("subject", "")),
                         preview=preview,
                     )
-                    msg = f"Queued {tool_name} for {target} in your Approval Outbox as item #{oid}. Say 'show outbox' or 'approve {oid}'."
+                    msg = build_irreversible_confirm_prompt(tool_name, target, payload)
+                    ob.request_confirm_item(oid, msg)
                     get_action_log().record(tool_name, params, tier.label, "queued_outbox", msg)
                     speak_async(msg)
                     return {
@@ -849,6 +906,7 @@ class IntentRouter:
                         "intent": result.intent,
                         "tool": tool_name,
                         "tier": tier.label,
+                        "narration_lines": self.build_action_narration(tool_name, params),
                         "response": msg,
                     }
 
@@ -1045,14 +1103,21 @@ class IntentRouter:
         except Exception as e:
             error_msg = str(e)
             _safe_print(f"[Router] Unexpected error: {error_msg}")
-            
-            speak_async("Sorry, something went wrong while executing that action.")
+            try:
+                from shared_state import set_error_state
+                set_error_state(True)
+            except Exception:
+                pass
+            from Brain.outbox import format_failure_line
+            fail_line = format_failure_line(tool_name, error_msg)
+            speak_async(fail_line)
             
             return {
                 "status": "error",
                 "intent": result.intent,
                 "tool": tool_name,
-                "error": error_msg
+                "error": error_msg,
+                "response": fail_line,
             }
     
     def _route_to_agent(self, agent_type: str, user_input: str, result: IntentResult) -> Dict[str, Any]:
@@ -1100,8 +1165,14 @@ class IntentRouter:
         except Exception as e:
             safe_err = str(e).encode('ascii', errors='replace').decode()
             print(f"[Router] Agent error: {safe_err}")
-            speak_async("Sorry, the agent encountered an error.")
-            return {"status": "error", "intent": result.intent, "error": safe_err}
+            try:
+                from shared_state import set_error_state
+                set_error_state(True)
+            except Exception:
+                pass
+            msg = "That didn't finish. Agent error."
+            speak_async(msg)
+            return {"status": "error", "intent": result.intent, "error": safe_err, "response": msg}
 
     def _handle_query(self, result: IntentResult, user_input: str = "") -> Dict[str, Any]:
         """Handle a query that needs an answer."""
@@ -1131,7 +1202,7 @@ class IntentRouter:
     
     def _handle_unknown(self, result: IntentResult) -> Dict[str, Any]:
         """Handle unknown or low-confidence intents."""
-        response = result.response or "I'm not sure what you'd like me to do. Could you please be more specific?"
+        response = result.response or "Not sure what you need. Be more specific."
         
         _safe_print(f"[Router] Unknown intent, responding: {response}")
         

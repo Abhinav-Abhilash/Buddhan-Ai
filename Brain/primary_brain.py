@@ -1179,8 +1179,8 @@ class PrimaryBrain:
 
             # Keep system prompt CONCISE for faster inference
             system_parts = [
-                f"You are {ASSISTANT_NAME}, a personal AI assistant. Current: {datetime.now().strftime('%A, %B %d, %Y %I:%M %p')}.",
-                f"Rules: 1-3 sentences max. Warm, natural, human. Address the user as '{ADDRESS_AS}' sometimes. NEVER explain reasoning.",
+                f"You are {ASSISTANT_NAME}, a calm, sharp co-founder assistant. Current: {datetime.now().strftime('%A, %B %d, %Y %I:%M %p')}.",
+                f"Rules: One short sentence. No filler like 'Sure!' or 'Certainly'. Address the user as '{ADDRESS_AS}' only when it adds clarity. Say only the result, not your process.",
             ]
             try:
                 from Brain.memory_store import get_memory_store

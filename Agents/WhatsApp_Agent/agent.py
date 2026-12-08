@@ -97,7 +97,7 @@ class WhatsAppAgent(BaseAgent):
             return {
                 "success": False,
                 "agent": self.AGENT_NAME,
-                "response": f"Sorry {ADDRESS_AS}, I couldn't figure out who to chat with. Could you specify the contact?",
+                "response": "Specify who to chat with.",
             }
 
         self.log(f"Chat target: {contact}, mode: {mode}, topic: {topic}")
@@ -123,12 +123,12 @@ class WhatsAppAgent(BaseAgent):
                     "data": result,
                 }
             else:
-                error = result.get("error", "unknown error")
+                error = result.get("error", "WhatsApp isn't open.")
                 self.log(f"Chat failed: {error}")
                 return {
                     "success": False,
                     "agent": self.AGENT_NAME,
-                    "response": f"Sorry {ADDRESS_AS}, couldn't complete the chat. {error}",
+                    "response": f"That didn't send. {error}",
                     "data": result,
                 }
 
@@ -283,33 +283,43 @@ class WhatsAppAgent(BaseAgent):
             message = raw_message
             self.log(f"Concrete message, using as-is: {message[:80]}...")
 
-        # Step 3: Speak confirmation before opening WhatsApp
-        threading.Thread(
-            target=speak,
-            args=(f"Sure {ADDRESS_AS}, sending message to {resolved_name}.",),
-            daemon=True,
-        ).start()
+        # Step 3 & 4: Narrate first-person present tense live lines while drafting via automator
+        from TextToSpeech.Fast_DF_TTS import get_narration_pause
+        narrated: list[str] = []
 
-        # Step 4: Draft via automator
+        def _narrate_live(line: str):
+            narrated.append(line)
+            try:
+                speak(line)
+                _time_pause = get_narration_pause()
+                if _time_pause > 0:
+                    import time as _t
+                    _t.sleep(_time_pause)
+            except Exception:
+                pass
+
         automator = WhatsAppWebAutomator(headless=False)
-        result = automator.draft_message(phone, message)
+        result = automator.draft_message(phone, message, contact_name=resolved_name, on_step=_narrate_live)
 
         if result.get("success"):
             self.log(f"Message drafted for {resolved_name}")
-            confirmation = self._generate_confirmation(resolved_name, message, memory)
+            _narrate_live("Sent.")
             return {
                 "success": True,
                 "agent": self.AGENT_NAME,
-                "response": confirmation,
+                "response": "Sent.",
+                "narration": narrated,
                 "data": {"contact": resolved_name, "message": message},
             }
         else:
-            error_msg = result.get("error", "Failed to draft message")
+            error_msg = result.get("error", "WhatsApp isn't open.")
             self.log(f"Draft failed: {error_msg}")
+            fail_line = "That didn't send. WhatsApp isn't open." if "whatsapp" in error_msg.lower() else f"That didn't send. {error_msg}"
             return {
                 "success": False,
                 "agent": self.AGENT_NAME,
-                "response": f"Sorry {ADDRESS_AS}, couldn't prepare the message. {error_msg}",
+                "response": fail_line,
+                "narration": narrated,
             }
 
     def _compose_message_from_memory(self, contact_name: str, raw_intent: str,

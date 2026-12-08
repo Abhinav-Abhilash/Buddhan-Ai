@@ -678,13 +678,18 @@ class FTSMemoryStore:
     def get_active_persona(self) -> str:
         with self._lock:
             row = self._conn.execute("SELECT v FROM meta WHERE k = 'active_persona'").fetchone()
-            name = row["v"] if row else "default"
+            name = row["v"] if row else "cofounder"
         avail = self.list_personas()
-        return name if name in avail else (avail[0] if avail else "default")
+        if name in avail:
+            return name
+        return "cofounder" if "cofounder" in avail else (avail[0] if avail else "default")
 
     def set_active_persona(self, name: str) -> Tuple[bool, str]:
         cleaned = re.sub(r"[^a-z0-9]+", "_", (name or "").strip().lower()).strip("_")
         aliases = {
+            "cofounder": "cofounder",
+            "co_founder": "cofounder",
+            "founder": "cofounder",
             "study": "study_buddy",
             "study_buddy": "study_buddy",
             "short": "short_answers",
@@ -693,7 +698,7 @@ class FTSMemoryStore:
             "short_answers": "short_answers",
             "formal": "formal",
             "executive": "formal",
-            "default": "default",
+            "default": "cofounder",
             "normal": "default",
         }
         target = aliases.get(cleaned, cleaned)

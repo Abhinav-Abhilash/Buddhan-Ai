@@ -66,8 +66,14 @@ Run the full automated regression + Stage 1–8 test suite:
 - Dedicated `DATA/buddha_memory_fts.db` (legacy `DATA/buddha_memory.db` untouched).
 - **Reviewable Memory Extraction (`standard` tier)**: Extracted facts queue as `pending` and NEVER enter prompts until approved; passwords, ID numbers, and card numbers are hard-filtered.
 - **FTS5 Conversation Recall & Secret-Filtered Clipboard History (last 500)**.
-- **Switchable Personas**: Stored in `personas/` (`default.md`, `study_buddy.md`, `formal.md`, `short_answers.md`).
-- Try: `"show new memories"`, `"keep 1"`, `"forget 2"`, `"what did we talk about yesterday?"`, `"what did I copy about docker?"`, `"switch to study buddy"`
+- **Switchable Personas**: Stored in `personas/` (`cofounder.md` default, `default.md`, `study_buddy.md`, `formal.md`, `short_answers.md`).
+- Try: `"show new memories"`, `"keep 1"`, `"forget 2"`, `"what did we talk about yesterday?"`, `"what did I copy about docker?"`, `"switch to cofounder"`, `"switch to study buddy"`
+
+### Voice Settings, Streaming Narration & UI Orb (`TextToSpeech/Fast_DF_TTS.py`, `buddha_config.py`, `UI/`)
+- Configurable `.env` TTS voice: `BUDDHA_TTS_VOICE`, `BUDDHA_TTS_RATE`, `BUDDHA_TTS_PITCH`, `BUDDHA_TTS_NARRATION_PAUSE`.
+- `"voice test"` speaks one sample line per candidate Edge voice (`en-GB-RyanNeural`, `en-GB-ThomasNeural`, `en-US-GuyNeural`, `en-IN-PrabhatNeural`) plus your current voice.
+- First-person action narration & Outbox confirmation (`"That can't be unsent once it's read. Shall I send it?"` -> `yes`/`no` -> `"Done."`).
+- Single config dict `ORB_STATE_COLORS` in `buddha_config.py` (`idle=blue`, `listening=cyan`, `working=amber`, `speaking=green`, `error=red`) synced via `shared_state.py`.
 
 ### Stage 7 — `SKILL.md` Loader & Optional MCP Client (`Brain/skills_loader.py`, `skills/`, `Tools/MCP/mcp_client.py`)
 - **Markdown Skills**: Scans `skills/**/SKILL.md` (`study-session`, `hackathon-status`, `daily-standup`), enforces `allowed_tools` + Stage 1 risk tiers.

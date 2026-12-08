@@ -42,6 +42,40 @@ OUTBOX_REQUIRED_TOOLS = {
 }
 
 
+def build_irreversible_confirm_prompt(tool_name: str, target: str, payload: Optional[Dict[str, Any]] = None) -> str:
+    """Co-founder single confirmation prompt explaining action + why irreversible + ask yes/no."""
+    p = payload or {}
+    t = (target or tool_name).strip()
+    if tool_name in ("send_whatsapp", "whatsapp_chat"):
+        msg_preview = str(p.get("message") or "").strip()[:80]
+        what = f"I'll send \"{msg_preview}\" to {t} on WhatsApp." if msg_preview else f"I'll message {t} on WhatsApp."
+        return f"{what} That can't be unsent once it's read. Shall I send it?"
+    if tool_name in ("gmail_send", "gmail_send_draft"):
+        subj = str(p.get("subject") or "").strip()[:60]
+        what = f"I'll send the email '{subj}' to {t}." if subj else f"I'll send the email to {t}."
+        return f"{what} That can't be unsent once it's read. Shall I send it?"
+    if tool_name in ("webhook_post", "send_to_n8n"):
+        return f"I'll post that request to {t}. That can't be unsent once it's read. Shall I send it?"
+    if tool_name in ("file_delete", "drive_delete_file", "gmail_delete_draft"):
+        return f"I'll delete {t}. Once purged it can't be restored automatically. Shall I delete it?"
+    return f"I'll run {tool_name} on {t}. That can't be unsent once it's read. Shall I send it?"
+
+
+def format_failure_line(tool_name: str, error: Exception | str) -> str:
+    """Short honest co-founder failure message with zero apologies."""
+    err_s = re.sub(r"^(?:sorry[,\s]*)", "", str(error or "").strip(), flags=re.I)
+    low = err_s.lower()
+    if tool_name in ("send_whatsapp", "whatsapp_chat"):
+        if any(k in low for k in ("login", "qr", "not open", "closed", "target", "browser", "playwright", "timeout")):
+            return "That didn't send. WhatsApp isn't open."
+        return f"That didn't send. {err_s}".rstrip(".") + "."
+    if tool_name in ("gmail_send", "gmail_send_draft"):
+        return f"That email didn't send. {err_s}".rstrip(".") + "."
+    if tool_name in ("file_delete", "drive_delete_file", "gmail_delete_draft"):
+        return f"That didn't delete. {err_s}".rstrip(".") + "."
+    return err_s or f"{tool_name} failed."
+
+
 class ApprovalOutbox:
     """Thread-safe persistent SQLite approval queue."""
 
@@ -350,7 +384,23 @@ class ApprovalOutbox:
                 get_action_log().record(it["tool"], it.get("payload"), it["tier"], "error", str(exc))
             except Exception:
                 pass
-            return {"status": "error", "id": item_id, "error": str(exc), "response": f"Item #{item_id} failed: {exc}"}
+            short_err = format_failure_line(it["tool"], exc)
+            return {"status": "error", "id": item_id, "error": short_err, "response": short_err}
+
+    def request_confirm_item(self, item_id: int, prompt: str) -> None:
+        """Activate 1-turn Outbox confirmation prompt expecting yes/no for item_id."""
+        with self._lock:
+            self._followup_mode = "confirm_item"
+            self._followup_item_id = int(item_id)
+            self._followup_prompt = prompt
+            self._followup_at = time.monotonic()
+            self._spoken_at = 0.0
+            self._seq += 1
+            self._window_seq = -1
+
+    def get_followup_mode(self) -> str:
+        with self._lock:
+            return self._followup_mode if self.is_followup_active() else ""
 
     # ── Multi-turn confirmation for "approve all" & "edit <id>" ─────────────
 
@@ -434,6 +484,20 @@ class ApprovalOutbox:
             mode = self._followup_mode
             item_id = self._followup_item_id
             self._clear_followup_locked()
+
+        if mode == "confirm_item":
+            if norm in ("yes", "yes send it", "send it", "yes delete it", "delete it", "go ahead", "do it", "confirm", "yeah", "yep"):
+                app_res = self.approve(item_id, executor=executor)
+                if app_res.get("status") == "success":
+                    return {
+                        "status": "success",
+                        "id": item_id,
+                        "result": app_res.get("result", ""),
+                        "response": "Done.",
+                    }
+                return app_res
+            self.reject(item_id)
+            return {"status": "cancelled", "id": item_id, "response": "Cancelled."}
 
         if mode == "approve_all":
             if norm in ("yes approve all", "yes"):

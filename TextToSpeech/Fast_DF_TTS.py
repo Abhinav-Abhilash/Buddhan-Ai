@@ -8,10 +8,12 @@ import os
 import sys
 import asyncio
 import base64
+import re
 import tempfile
 import threading
 import time as _time
 import wave
+from typing import Any, Callable, Dict, List, Optional, Sequence
 import edge_tts
 import requests
 from dotenv import load_dotenv
@@ -68,10 +70,10 @@ def _get_loop():
     return _loop
 
 
-async def _generate_audio(text: str, output_file: str, voice: str) -> bool:
-    """Generate audio file using Edge TTS async API directly"""
+async def _generate_audio(text: str, output_file: str, voice: str, rate: str = "+0%", pitch: str = "+0Hz") -> bool:
+    """Generate audio file using Edge TTS async API directly."""
     try:
-        communicate = edge_tts.Communicate(text, voice)
+        communicate = edge_tts.Communicate(text, voice, rate=rate, pitch=pitch)
         await communicate.save(output_file)
         return True
     except Exception as e:
@@ -112,6 +114,43 @@ def _play_interruptible(filepath: str):
 
 DEFAULT_GEMINI_VOICE = "Rasalgethi"
 DEFAULT_EDGE_FALLBACK_VOICE = "en-GB-RyanNeural"
+CANDIDATE_EDGE_VOICES = [
+    "en-GB-RyanNeural",
+    "en-GB-ThomasNeural",
+    "en-US-GuyNeural",
+    "en-IN-PrabhatNeural",
+]
+
+
+def get_tts_voice() -> str:
+    val = (os.getenv("BUDDHA_TTS_VOICE") or DEFAULT_GEMINI_VOICE).strip()
+    return val or DEFAULT_GEMINI_VOICE
+
+
+def get_tts_rate() -> str:
+    val = (os.getenv("BUDDHA_TTS_RATE") or "+0%").strip()
+    return val or "+0%"
+
+
+def get_tts_pitch() -> str:
+    val = (os.getenv("BUDDHA_TTS_PITCH") or "+0Hz").strip()
+    return val or "+0Hz"
+
+
+def get_narration_pause() -> float:
+    try:
+        return max(0.05, min(2.0, float(os.getenv("BUDDHA_TTS_NARRATION_PAUSE", "0.25") or 0.25)))
+    except Exception:
+        return 0.25
+
+
+def split_sentences(text: str) -> List[str]:
+    """Split text cleanly into sentences so TTS can start on the first sentence immediately."""
+    cleaned = (text or "").strip()
+    if not cleaned:
+        return []
+    parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+", cleaned) if p.strip()]
+    return parts or [cleaned]
 
 
 def is_tts_busy() -> bool:
@@ -181,17 +220,52 @@ def _generate_gemini_rasalgethi_wav(text: str, output_wav: str, voice_name: str 
         return False
 
 
-def speak(text: str, voice: str = DEFAULT_GEMINI_VOICE) -> None:
-    """
-    Fast text-to-speech function using Edge TTS.
-    Uses async API directly instead of CLI subprocess for lower latency.
-    Blocks until audio finishes playing.
+def _synth_sentence_file(text: str, voice: str, rate: str, pitch: str) -> Optional[str]:
+    """Synthesize a single sentence to a temporary MP3/WAV file and return path, or None."""
+    with tempfile.NamedTemporaryFile(delete=False, suffix=".mp3") as tmpfile:
+        output_file = tmpfile.name
 
-    Audio Ducking Flow:
-      - Other apps are ALREADY ducked from wake word detection
-        (Spotify, Chrome, etc. at ~15% of their volume)
-      - System volume is raised if needed so BUDDHA's TTS is clearly audible
-      - After TTS finishes: system volume restored + all apps un-ducked
+    use_gemini = (voice or DEFAULT_GEMINI_VOICE).lower() == "rasalgethi"
+    success = False
+    if use_gemini:
+        wav_file = output_file[:-4] + ".wav"
+        if _generate_gemini_rasalgethi_wav(text, wav_file, DEFAULT_GEMINI_VOICE):
+            try:
+                os.remove(output_file)
+            except Exception:
+                pass
+            return wav_file
+
+    if not success:
+        edge_voice = DEFAULT_EDGE_FALLBACK_VOICE if use_gemini else voice
+        loop = asyncio.new_event_loop()
+        try:
+            success = loop.run_until_complete(_generate_audio(text, output_file, edge_voice, rate=rate, pitch=pitch))
+        finally:
+            loop.close()
+
+    if success and os.path.exists(output_file) and os.path.getsize(output_file) > 0:
+        return output_file
+    if os.path.exists(output_file):
+        try:
+            os.remove(output_file)
+        except Exception:
+            pass
+    return None
+
+
+def speak(
+    text: str,
+    voice: Optional[str] = None,
+    rate: Optional[str] = None,
+    pitch: Optional[str] = None,
+    pause_between: Optional[float] = None,
+) -> None:
+    """
+    Fast streaming text-to-speech function.
+    Reads BUDDHA_TTS_VOICE / BUDDHA_TTS_RATE / BUDDHA_TTS_PITCH from .env,
+    starts playback on the first sentence immediately while pipelining the next
+    sentence, and leaves a short pause between spoken sentences.
     """
     if not text or not text.strip():
         return
@@ -201,100 +275,107 @@ def speak(text: str, voice: str = DEFAULT_GEMINI_VOICE) -> None:
         clear_tts_stop()
         print("[TTS] Skipped - stop requested")
         return
-    
+
     # Only one speak at a time - skip if already speaking
     if not _speak_lock.acquire(blocking=False):
         print("[TTS] Skipped - already speaking")
         return
-    
-    output_file = None
+
+    chosen_voice = (voice or get_tts_voice()).strip()
+    chosen_rate = (rate or get_tts_rate()).strip()
+    chosen_pitch = (pitch or get_tts_pitch()).strip()
+    sentence_pause = get_narration_pause() if pause_between is None else max(0.0, float(pause_between))
+    sentences = split_sentences(text)
+
+    temp_files: List[str] = []
     avc = _get_adaptive_volume()
-    volume_adjusted = False
 
     try:
-        # ── Adaptive Volume: prepare (duck/raise) before speaking ──
-        # NOTE: Per-app ducking may already be active from wake word detection.
-        # prepare_for_speech() handles system volume (raise if too low).
-        # The per-app ducking stays in effect until restore_after_speech().
         if avc:
             try:
-                # If wake word didn't duck yet (e.g. Telegram/text input), duck now
                 if not avc._is_ducked:
                     avc.on_wake_word()
-                
                 vol_info = avc.prepare_for_speech()
-                volume_adjusted = True
-                print(f"[TTS] Volume adjusted: {vol_info.get('case', '?')} | "
-                      f"orig={vol_info.get('original_volume')}% -> "
-                      f"target={vol_info.get('target_volume')}%")
+                print(
+                    f"[TTS] Volume adjusted: {vol_info.get('case', '?')} | "
+                    f"orig={vol_info.get('original_volume')}% -> target={vol_info.get('target_volume')}%"
+                )
             except Exception as e:
                 print(f"[TTS] Volume adjust failed (continuing): {e}")
 
-        # Create temporary file
-        with tempfile.NamedTemporaryFile(delete=False, suffix=".mp3") as tmpfile:
-            output_file = tmpfile.name
+        next_future: Optional[Tuple[threading.Thread, List[Optional[str]]]] = None
 
-        # Generate audio: prefer Gemini Rasalgethi (en-GB) with Edge en-GB-RyanNeural fallback
-        use_gemini = (voice or DEFAULT_GEMINI_VOICE).lower() == "rasalgethi"
-        success = False
-        if use_gemini:
-            wav_file = output_file[:-4] + ".wav"
-            if _generate_gemini_rasalgethi_wav(text, wav_file, DEFAULT_GEMINI_VOICE):
-                try:
-                    os.remove(output_file)
-                except Exception:
-                    pass
-                output_file = wav_file
-                success = True
+        def _spawn_synth(s_text: str):
+            box: List[Optional[str]] = [None]
+            def _worker():
+                box[0] = _synth_sentence_file(s_text, chosen_voice, chosen_rate, chosen_pitch)
+            t = threading.Thread(target=_worker, daemon=True)
+            t.start()
+            return (t, box)
 
-        if not success:
-            edge_voice = DEFAULT_EDGE_FALLBACK_VOICE if use_gemini else voice
-            loop = _get_loop()
-            success = loop.run_until_complete(_generate_audio(text, output_file, edge_voice))
-        
-        # Play audio (interruptible via pygame mixer, playsound fallback)
-        if success and os.path.exists(output_file) and os.path.getsize(output_file) > 0:
-            print(f"[TTS] Speaking: {text[:40]}...")
-            t_tts0 = _time.perf_counter()
-            set_speaking(True)  # Signal that TTS is speaking
-            try:
-                _play_interruptible(output_file)
-            finally:
-                set_speaking(False)  # Signal that TTS is done
+        for idx, sent in enumerate(sentences):
+            if is_tts_stop_requested():
+                clear_tts_stop()
+                break
+
+            if next_future is not None:
+                th, box = next_future
+                th.join()
+                audio_path = box[0]
+                next_future = None
+            else:
+                audio_path = _synth_sentence_file(sent, chosen_voice, chosen_rate, chosen_pitch)
+
+            if idx + 1 < len(sentences) and not is_tts_stop_requested():
+                next_future = _spawn_synth(sentences[idx + 1])
+
+            if audio_path:
+                temp_files.append(audio_path)
+                print(f"[TTS] Speaking ({chosen_voice}): {sent[:45]}...")
+                t_tts0 = _time.perf_counter()
+                set_speaking(True)
                 try:
-                    from Brain.router import get_latency_tracker
-                    lt = get_latency_tracker()
-                    lt.record("tts", ( _time.perf_counter() - t_tts0 ) * 1000.0)
-                    lt.commit_turn()
-                except Exception:
-                    pass
-            print("[TTS] Done speaking")
-        else:
-            print("[TTS] No audio generated")
-            
+                    _play_interruptible(audio_path)
+                finally:
+                    set_speaking(False)
+                    try:
+                        from Brain.router import get_latency_tracker
+                        lt = get_latency_tracker()
+                        lt.record("tts", (_time.perf_counter() - t_tts0) * 1000.0)
+                        if idx == len(sentences) - 1:
+                            lt.commit_turn()
+                    except Exception:
+                        pass
+
+                if idx + 1 < len(sentences) and sentence_pause > 0 and not is_tts_stop_requested():
+                    _time.sleep(sentence_pause)
+            else:
+                print("[TTS] No audio generated")
+
+        if next_future is not None:
+            th, box = next_future
+            th.join()
+            if box[0]:
+                temp_files.append(box[0])
+        print("[TTS] Done speaking")
+
     except Exception as e:
         print(f"[TTS] Error: {e}")
-        
+
     finally:
-        # ── Adaptive Volume: restore original volume ──
-        # CRITICAL: This MUST succeed even if everything else crashed.
-        # Failure here leaves user's volume permanently broken.
         if avc:
             try:
                 avc.restore_after_speech()
-            except Exception as e:
-                # Last resort: force reset all app volumes to 100%
+            except Exception:
                 try:
                     avc._audio._reset_all_app_volumes()
                 except Exception:
                     pass
                 try:
-                    # Restore system volume if we saved it
                     if avc._original_volume is not None:
                         avc._audio.set_volume(avc._original_volume)
                 except Exception:
                     pass
-                # Clear state flags regardless
                 avc._is_adjusted = False
                 avc._is_ducked = False
                 avc._ducked_originals = {}
@@ -302,12 +383,60 @@ def speak(text: str, voice: str = DEFAULT_GEMINI_VOICE) -> None:
                 avc._adjustment_count = 0
 
         _speak_lock.release()
-        # Clean up temp file
-        if output_file and os.path.exists(output_file):
-            try:
-                os.remove(output_file)
-            except:
-                pass
+        for fpath in temp_files:
+            if fpath and os.path.exists(fpath):
+                try:
+                    os.remove(fpath)
+                except Exception:
+                    pass
+
+
+def speak_narration_lines(
+    lines: Sequence[str],
+    pause_sec: Optional[float] = None,
+    voice: Optional[str] = None,
+) -> List[str]:
+    """Speak separate short narrated lines in order with a short pause between lines."""
+    pause = get_narration_pause() if pause_sec is None else max(0.0, float(pause_sec))
+    spoken: List[str] = []
+    cleaned = [str(ln).strip() for ln in (lines or []) if str(ln).strip()]
+    for idx, line in enumerate(cleaned):
+        if is_tts_stop_requested():
+            clear_tts_stop()
+            break
+        speak(line, voice=voice)
+        spoken.append(line)
+        if idx + 1 < len(cleaned) and pause > 0:
+            _time.sleep(pause)
+    return spoken
+
+
+def run_voice_test(
+    sample_text: Optional[str] = None,
+    speak_fn: Optional[Callable[[str, str], Any]] = None,
+) -> Dict[str, Any]:
+    """Speak one short sample line in each candidate Edge voice plus current .env voice."""
+    current = get_tts_voice()
+    voices = list(CANDIDATE_EDGE_VOICES)
+    if current and current not in voices:
+        voices.append(current)
+
+    speaker = speak_fn or (lambda txt, v: speak(txt, voice=v))
+    spoken_lines: List[str] = []
+    for v in voices:
+        if is_tts_stop_requested():
+            clear_tts_stop()
+            break
+        line = sample_text or f"Voice check on {v}."
+        speaker(line, v)
+        spoken_lines.append(f"{v}: {line}")
+
+    return {
+        "status": "success",
+        "voices": voices,
+        "lines": spoken_lines,
+        "response": f"Tested {len(voices)} voices: {', '.join(voices)}.",
+    }
 
 
 if __name__ == "__main__":

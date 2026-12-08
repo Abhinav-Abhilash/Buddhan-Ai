@@ -9,7 +9,7 @@ import math
 from typing import Optional
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from buddha_config import WAKE_WORD
+from buddha_config import WAKE_WORD, ORB_STATE_COLORS, get_orb_color
 
 try:
     from PyQt6.QtWidgets import (
@@ -69,6 +69,7 @@ class WaveformWidget(QWidget):
         super().__init__(parent)
         self.setFixedSize(40, 28)
         self._active = False
+        self._orb_state = "idle"
         self._phase = 0.0
         self._bar_heights = [0.4, 0.6, 0.5, 0.7]
         
@@ -76,6 +77,10 @@ class WaveformWidget(QWidget):
         self._timer.timeout.connect(self._animate)
         self._timer.start(40)  # 25 FPS smooth
         
+    def set_orb_state(self, state: str):
+        self._orb_state = (state or "idle").strip().lower()
+        self.update()
+
     def set_active(self, active: bool):
         self._active = active
         self.update()
@@ -106,11 +111,14 @@ class WaveformWidget(QWidget):
             height = max(4, int(max_height * self._bar_heights[i]))
             y = (self.height() - height) // 2
             
-            # Gradient bar - white to gray
-            alpha = 200 if self._active else 80
+            # State orb color from single ORB_STATE_COLORS config dict
+            orb_col = QColor(get_orb_color(self._orb_state))
+            alpha = 230 if (self._active or self._orb_state != "idle") else 160
+            c_top = QColor(orb_col.red(), orb_col.green(), orb_col.blue(), alpha)
+            c_bot = QColor(orb_col.red(), orb_col.green(), orb_col.blue(), max(90, alpha - 70))
             gradient = QLinearGradient(x, y, x, y + height)
-            gradient.setColorAt(0, QColor(255, 255, 255, alpha))
-            gradient.setColorAt(1, QColor(180, 180, 180, alpha - 50))
+            gradient.setColorAt(0, c_top)
+            gradient.setColorAt(1, c_bot)
             
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QBrush(gradient))
@@ -232,6 +240,7 @@ class VoicePopup(QWidget):
     collapse_requested = pyqtSignal()
     listening_requested = pyqtSignal()
     idle_requested = pyqtSignal()
+    orb_state_requested = pyqtSignal(str)
     show_requested = pyqtSignal()   # Thread-safe .show()
     hide_requested = pyqtSignal()   # Thread-safe .hide()
     
@@ -255,6 +264,7 @@ class VoicePopup(QWidget):
         self.collapse_requested.connect(self._collapse_slot, conn)
         self.listening_requested.connect(self._show_listening_slot, conn)
         self.idle_requested.connect(self._show_idle_slot, conn)
+        self.orb_state_requested.connect(self._set_orb_state_slot, conn)
         self.show_requested.connect(self._show_slot, conn)
         self.hide_requested.connect(self._hide_slot, conn)
         
@@ -444,6 +454,21 @@ class VoicePopup(QWidget):
     def _set_status_slot(self, status: str):
         """Slot: Actually update status (runs on main thread)."""
         self.text_label.setText(status)
+        st = (status or "").lower()
+        if "error" in st or "fail" in st:
+            self.waveform.set_orb_state("error")
+        elif "process" in st or "work" in st or "open" in st:
+            self.waveform.set_orb_state("working")
+        elif "listen" in st:
+            self.waveform.set_orb_state("listening")
+
+    def set_orb_state(self, state: str):
+        """Thread-safe: Emit signal to update orb color state."""
+        self.orb_state_requested.emit(state)
+
+    @pyqtSlot(str)
+    def _set_orb_state_slot(self, state: str):
+        self.waveform.set_orb_state(state)
         
     def set_active(self, active: bool):
         """Set waveform animation (call from main thread only)."""
@@ -571,6 +596,12 @@ def set_popup_status(status: str):
     global _voice_popup
     if _voice_popup:
         _voice_popup.set_status(status)
+
+
+def set_popup_orb_state(state: str):
+    global _voice_popup
+    if _voice_popup:
+        _voice_popup.set_orb_state(state)
 
 
 def show_results_in_popup(title: str, content: str, auto_hide_seconds: int = 20):

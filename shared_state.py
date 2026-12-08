@@ -21,13 +21,12 @@ _lock = threading.Lock()
 
 
 def set_speaking(state: bool):
-    """Set the speaking state"""
+    """Set the speaking state and update UI orb."""
     global is_speaking
     with _lock:
-        is_speaking = state
-    # Update UI state
-    if state:
-        set_buddha_state("speaking")
+        is_speaking = bool(state)
+        next_ui = "speaking" if is_speaking else ("listening" if is_listening_for_command else "idle")
+    set_buddha_state(next_ui)
 
 
 def get_speaking() -> bool:
@@ -37,19 +36,28 @@ def get_speaking() -> bool:
 
 
 def set_listening(state: bool):
-    """Set the listening for command state"""
+    """Set the listening for command state and update UI orb."""
     global is_listening_for_command
     with _lock:
-        is_listening_for_command = state
-    # Update UI state
-    if state:
-        set_buddha_state("listening")
+        is_listening_for_command = bool(state)
+        next_ui = "speaking" if is_speaking else ("listening" if is_listening_for_command else "idle")
+    set_buddha_state(next_ui)
 
 
 def get_listening() -> bool:
     """Check if actively listening for command"""
     with _lock:
         return is_listening_for_command
+
+
+def set_error_state(active: bool = True):
+    """Transition the UI orb to error (red) or restore current speaking/listening/idle state."""
+    if active:
+        set_buddha_state("error")
+        return
+    with _lock:
+        next_ui = "speaking" if is_speaking else ("listening" if is_listening_for_command else "idle")
+    set_buddha_state(next_ui)
 
 
 def set_pending_command(command: str):
@@ -77,15 +85,23 @@ def clear_pending_command():
 # ============================================================================
 
 def set_buddha_state(state: str):
-    """Set BUDDHA state and update UI if available."""
+    """Set BUDDHA state and update UI orb if available."""
     global buddha_state
+    norm = (state or "idle").strip().lower()
+    if norm == "processing":
+        norm = "working"
     with _lock:
-        buddha_state = state
+        buddha_state = norm
     try:
         from UI.buddha_ui import set_state
-        set_state(state)
-    except:
-        pass  # UI not available
+        set_state(norm)
+    except Exception:
+        pass
+    try:
+        from UI.voice_popup import set_popup_orb_state
+        set_popup_orb_state(norm)
+    except Exception:
+        pass
 
 
 def get_buddha_state() -> str:

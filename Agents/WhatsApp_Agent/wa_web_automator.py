@@ -578,33 +578,44 @@ class WhatsAppWebAutomator:
     # MAIN METHODS
     # =========================================================================
     
-    def draft_message(self, phone: str, message: str) -> Dict[str, Any]:
-        """Navigate to a chat and type a message WITHOUT SENDING."""
+    def draft_message(self, phone: str, message: str, contact_name: str = "", on_step=None) -> Dict[str, Any]:
+        """Navigate to a chat and type a message WITHOUT SENDING, narrating live steps."""
         phone = phone.replace("+", "").replace(" ", "").replace("-", "")
-        
+        target_label = (contact_name or phone).strip()
+
+        def _narrate(line: str):
+            if on_step:
+                try:
+                    on_step(line)
+                except Exception:
+                    pass
+
         try:
+            _narrate("Opening WhatsApp.")
             logged_in = self.start()
             if not logged_in:
                 if not self.wait_for_login():
-                    return {"success": False, "error": "WhatsApp Web login required - please scan QR code"}
-            
+                    return {"success": False, "error": "WhatsApp isn't open."}
+
             from urllib.parse import quote
             encoded_message = quote(message)
             url = self.WA_SEND_URL.format(phone=phone, text=encoded_message)
-            
+
+            _narrate(f"Finding the chat with {target_label}.")
             print(f"[WAWebAutomator] Navigating to draft: {url[:80]}...")
             self.page.goto(url, wait_until="domcontentloaded", timeout=30000)
             time.sleep(3)
-            
+
             # Handle any popup (invalid number, continue to chat, etc.)
             popup_result = self._handle_wa_popup()
             if popup_result == "invalid":
-                return {"success": False, "error": "WhatsApp says this phone number is invalid."}
-            
+                return {"success": False, "error": "WhatsApp says that phone number is invalid."}
+
             input_field = self._smart_find("message_input", timeout=20000)
             if not input_field:
-                return {"success": False, "error": "Could not find message input field."}
-            
+                return {"success": False, "error": "WhatsApp isn't open."}
+
+            _narrate("Typing the message.")
             # Check if URL pre-filled the message
             try:
                 current_text = self.page.evaluate("""
@@ -617,16 +628,16 @@ class WhatsAppWebAutomator:
                 current_text = (current_text or "").strip()
             except:
                 current_text = ""
-            
+
             if not current_text or current_text != message:
                 self._type_into_element(input_field, message, clear_first=True)
-            
+
             print(f"[WAWebAutomator] Message drafted for {phone}")
             return {"success": True, "status": "Message drafted and ready for human review", "phone": phone, "message": message}
-            
+
         except Exception as e:
             print(f"[WAWebAutomator] draft_message error: {e}")
-            return {"success": False, "error": f"Automation error: {str(e)}"}
+            return {"success": False, "error": "WhatsApp isn't open."}
     
     def open_chat(self, phone: str, contact_name: str = "") -> Dict[str, Any]:
         """
