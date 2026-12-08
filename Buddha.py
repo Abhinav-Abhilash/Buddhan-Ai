@@ -202,6 +202,14 @@ def start_buddha_threads():
             print("[BUDDHA] Kill switch active (Ctrl+Alt+Backspace)")
     except Exception as e:
         print(f"[BUDDHA] Kill switch skipped: {e}")
+
+    # Start Stage 4 lightweight Proactive Scheduler (reminders, briefing, 05:00 overnight prep)
+    try:
+        from Brain.scheduler import start_scheduler
+        start_scheduler()
+        print("[BUDDHA] Proactive scheduler active")
+    except Exception as e:
+        print(f"[BUDDHA] Scheduler skipped: {e}")
     
     return t1, t2, t3
 

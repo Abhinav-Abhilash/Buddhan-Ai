@@ -1,0 +1,38 @@
+# Named Routines for BUDDHA (Stage 4)
+# Every action executes through the normal IntentRouter / ToolsRegistry & safety tiers.
+
+routines:
+  good night:
+    description: Wrap up the evening, stop music, mute notifications/mic, and prepare tomorrow's briefing.
+    steps:
+      - tool: music_control
+        params:
+          action: stop
+      - tool: mic_control
+        params:
+          action: mute
+          target_app: auto
+      - tool: volume_control
+        params:
+          action: mute
+
+  study mode:
+    description: Minimize distractions, mute system audio, and open Focus / Obsidian notes.
+    steps:
+      - tool: music_control
+        params:
+          action: stop
+      - tool: mic_control
+        params:
+          action: mute
+          target_app: auto
+      - tool: query_action_log
+        params:
+          mode: recent
+          limit: 3
+
+  morning briefing:
+    description: Speak weather, calendar, unread email summary, reminders, and overnight outbox prep.
+    steps:
+      - tool: morning_briefing
+        params: {}

@@ -669,6 +669,30 @@ class ToolsRegistry:
             optional_params=["id", "text"]
         ))
 
+        # ===== STAGE 4: SCHEDULER, BRIEFING & ROUTINES =====
+
+        self.register(ToolDefinition(
+            name="morning_briefing",
+            description="Generate spoken morning briefing (weather, calendar, unread email, reminders, overnight drafts)",
+            handler=lambda params: self._handle_morning_briefing(params),
+            optional_params=[]
+        ))
+
+        self.register(ToolDefinition(
+            name="scheduler_manage",
+            description="Schedule, list, or cancel SQLite reminders and recurring jobs",
+            handler=lambda params: self._handle_scheduler_manage(params),
+            required_params=["action"],
+            optional_params=["text", "id"]
+        ))
+
+        self.register(ToolDefinition(
+            name="run_routine",
+            description="Execute a named routine from DATA/routines.yaml through normal safety tiers",
+            handler=lambda params: self._handle_run_routine(params),
+            required_params=["name"]
+        ))
+
     def _handle_open_app(self, params: Dict, open_func: Callable):
         """Handle opening single or multiple apps with outcome verification."""
         from Brain.guards import OutcomeVerifier
@@ -1877,6 +1901,30 @@ class ToolsRegistry:
         if act == "edit":
             return ob.request_edit(item_id, str(params.get("text") or "")).get("response", "")
         return f"Unknown outbox action: {act}"
+
+    def _handle_morning_briefing(self, params: Dict) -> str:
+        from Brain.scheduler import get_scheduler
+        return get_scheduler().build_morning_briefing()
+
+    def _handle_scheduler_manage(self, params: Dict) -> str:
+        from Brain.scheduler import get_scheduler
+        sched = get_scheduler()
+        act = str(params.get("action", "list")).strip().lower()
+        if act == "list":
+            jobs = [j for j in sched.list_jobs() if not j["title"].startswith("__")]
+            if not jobs:
+                return "You have no active reminders."
+            return "Active reminders:\n" + "\n".join(f"#{j['id']} [{j['kind']}] {j['title']} -> {j['next_run_at']}" for j in jobs)
+        if act == "cancel":
+            ok = sched.cancel_job(int(params.get("id") or 0))
+            return "Cancelled reminder." if ok else "Reminder not found."
+        if act == "add":
+            return sched.parse_and_schedule(str(params.get("text") or "")).get("response", "")
+        return f"Unknown scheduler action: {act}"
+
+    def _handle_run_routine(self, params: Dict) -> str:
+        from Brain.routines import get_routines_manager
+        return get_routines_manager().run(str(params.get("name", ""))).get("response", "")
 
     def register(self, tool: ToolDefinition):
         """Register a tool definition."""

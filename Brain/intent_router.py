@@ -311,6 +311,59 @@ class IntentRouter:
         except Exception as _s3_err:
             _safe_print(f"[Router] Stage 3 meta command error: {_s3_err}")
 
+        # ── FAST PATH 2G: Stage 4 Proactive (brief me, reminders, routines) ──
+        try:
+            import re as _re_s4
+            from Brain.routines import get_routines_manager
+            from Brain.scheduler import get_scheduler
+            ul_s4 = _re_s4.sub(r"[?!.]+$", "", (user_input or "").strip()).strip()
+            ul_s4_l = ul_s4.lower()
+
+            if ul_s4_l in ("brief me", "morning briefing", "give me my morning briefing", "daily briefing"):
+                msg = get_scheduler().build_morning_briefing()
+                show_results_in_popup("Morning Briefing", msg)
+                speak_async(msg)
+                return {"status": "success", "intent": "MORNING_BRIEFING", "response": msg}
+
+            if ul_s4_l in ("list reminders", "show reminders", "my reminders"):
+                res = self._handle_action(
+                    IntentResult("SYSTEM_CONTROL", 1.0, "scheduler_manage", {"action": "list"}, None, "s4"),
+                    user_input,
+                )
+                return res
+
+            m_crem = _re_s4.match(r"^(?:cancel|delete|remove)\s+reminder\s+#?(\d+)$", ul_s4_l)
+            if m_crem:
+                res = self._handle_action(
+                    IntentResult("SYSTEM_CONTROL", 1.0, "scheduler_manage", {"action": "cancel", "id": int(m_crem.group(1))}, None, "s4"),
+                    user_input,
+                )
+                return res
+
+            if ul_s4_l.startswith("remind me ") or _re_s4.match(r"^every\s+(?:\d+\s*min|monday|tuesday|wednesday|thursday|friday|saturday|sunday|day)\b", ul_s4_l):
+                res = get_scheduler().parse_and_schedule(ul_s4)
+                if res.get("response"):
+                    speak_async(res["response"])
+                return res
+
+            if ul_s4_l in ("list routines", "show routines"):
+                names = ", ".join(get_routines_manager().list_names())
+                msg = f"Available routines: {names}."
+                speak_async(msg)
+                return {"status": "success", "intent": "ROUTINES", "response": msg}
+
+            rmgr = get_routines_manager()
+            r_name = ul_s4_l
+            if r_name.startswith("run routine "):
+                r_name = ul_s4[12:].strip().lower()
+            if rmgr.has_routine(r_name):
+                res = rmgr.run(r_name, router=self)
+                if res.get("response"):
+                    speak_async(res["response"])
+                return res
+        except Exception as _s4_err:
+            _safe_print(f"[Router] Stage 4 fast path error: {_s4_err}")
+
         # ── FAST PATH 3: Favorite song playback (prevent LLM example hallucination) ──
         try:
             from Brain.tools_registry import is_favorite_song_request
@@ -752,6 +805,7 @@ class IntentRouter:
                 "gods_eye", "show_avatar", "music_control",
                 "shell_run", "file_delete", "file_write", "file_move", "file_copy",
                 "undo_action", "query_action_log",
+                "morning_briefing", "scheduler_manage", "run_routine",
             ]:
                 response = tool_result if isinstance(tool_result, str) else str(tool_result)
                 speak_async(response)
