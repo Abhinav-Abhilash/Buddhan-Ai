@@ -58,7 +58,13 @@ def _get_openrouter_key() -> str:
 
 
 def active_provider_name() -> str:
-    """Return the preferred active LLM provider based on config and API keys."""
+    """Return the preferred active LLM provider based on privacy mode, config, and API keys."""
+    try:
+        from Brain.guards import CloudGuard
+        if CloudGuard.get_privacy_mode() == "local_only":
+            return "ollama"
+    except Exception:
+        pass
     pref = (os.getenv("BUDDHA_LLM_PROVIDER", LLM_PROVIDER) or "auto").strip().lower()
     if pref == "gemini" and _get_gemini_key():
         return "gemini"
@@ -306,12 +312,28 @@ def chat(
     timeout: int = 25,
     allow_ollama_fallback: bool = True,
 ) -> LLMResponse:
-    """Call active provider (Gemini -> OpenRouter -> Ollama) cleanly."""
+    """Call active provider (Gemini -> OpenRouter -> Ollama) cleanly with CloudGuard redaction."""
     provider = active_provider_name()
+
+    cloud_messages = messages
+    privacy_mode = "hybrid"
+    try:
+        from Brain.guards import CloudGuard
+        privacy_mode = CloudGuard.get_privacy_mode()
+        if privacy_mode == "cloud":
+            allow_ollama_fallback = False
+        if provider in ("gemini", "openrouter"):
+            sanitized_msgs = []
+            for m in messages:
+                c_txt, _ = CloudGuard.sanitize_for_cloud(m.get("content", ""))
+                sanitized_msgs.append({**m, "content": c_txt})
+            cloud_messages = sanitized_msgs
+    except Exception:
+        pass
 
     if provider == "gemini":
         res = _call_gemini(
-            messages,
+            cloud_messages,
             model=model if (model and "gemini" in model) else None,
             temperature=temperature,
             max_tokens=max_tokens,
@@ -324,7 +346,7 @@ def chat(
         if not res.error and res.content:
             return res
         if _get_openrouter_key() and not image_bytes:
-            or_res = _call_openrouter(messages, temperature=temperature, max_tokens=max_tokens, json_mode=json_mode, timeout=timeout)
+            or_res = _call_openrouter(cloud_messages, temperature=temperature, max_tokens=max_tokens, json_mode=json_mode, timeout=timeout)
             if not or_res.error and or_res.content:
                 return or_res
         if allow_ollama_fallback and not image_bytes:
@@ -333,7 +355,7 @@ def chat(
 
     if provider == "openrouter":
         res = _call_openrouter(
-            messages,
+            cloud_messages,
             model=model if (model and "/" in model) else None,
             temperature=temperature,
             max_tokens=max_tokens,

@@ -31,6 +31,13 @@ from SpeechToText.speech_buffer import BufferState, SpeechBuffer
 
 
 class CoreRegressionTests(unittest.TestCase):
+    def setUp(self):
+        from Brain.guards import get_loop_guard
+        from Brain.policy import get_approval_manager, get_policy_state
+        get_policy_state().clear_all()
+        get_approval_manager().reset()
+        get_loop_guard().clear()
+
     def test_01_weather_routes_and_speaks(self):
         router = IntentRouter()
         fake = IntentResult(
@@ -88,7 +95,11 @@ class CoreRegressionTests(unittest.TestCase):
         fake_wa.process.return_value = {"success": True, "response": "Drafted WhatsApp message for Mom."}
         with patch("Agents.WhatsApp_Agent.agent.get_whatsapp_agent", return_value=fake_wa), \
              patch("Brain.intent_router.speak_async"):
-            res = router.process("whatsapp mom saying on my way")
+            req = router.process("whatsapp mom saying on my way")
+            if req.get("status") == "approval_required":
+                res = router.process("yes")
+            else:
+                res = req
         self.assertEqual(res.get("status"), "success")
         fake_wa.process.assert_called_once()
 

@@ -151,6 +151,16 @@ def listen():
                 except Exception:
                     pass
 
+            if active_followup is None:
+                try:
+                    from Brain.policy import get_approval_manager
+                    am = get_approval_manager()
+                    if am.is_active():
+                        active_followup = am
+                        followup_label = "Approval Answer"
+                except Exception:
+                    pass
+
             state = buffer.state
 
             # ────────────────────────────────────────────────────────

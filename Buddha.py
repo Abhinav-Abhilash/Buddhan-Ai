@@ -194,6 +194,14 @@ def start_buddha_threads():
         print("[BUDDHA] Telegram bot started in background")
     except Exception as e:
         print(f"[BUDDHA] Telegram bot skipped: {e}")
+
+    # Start Stage 1 global Kill Switch (Ctrl+Alt+Backspace)
+    try:
+        from Brain.guards import start_kill_switch
+        if start_kill_switch():
+            print("[BUDDHA] Kill switch active (Ctrl+Alt+Backspace)")
+    except Exception as e:
+        print(f"[BUDDHA] Kill switch skipped: {e}")
     
     return t1, t2, t3
 

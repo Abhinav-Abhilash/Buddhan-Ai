@@ -203,6 +203,46 @@ class IntentRouter:
         except Exception as _fp_err:
             _safe_print(f"[Router] Favorite prompt error: {_fp_err}")
 
+        # ── FAST PATH 2C: Pending Stage 1 safety approval answer ───────────
+        try:
+            from Brain.policy import get_approval_manager, get_policy_state
+            am = get_approval_manager()
+            if am.is_active():
+                app_res = am.handle_answer(user_input, policy=get_policy_state())
+                resp_text = app_res.get("response", "")
+                if resp_text:
+                    speak_async(resp_text)
+                return app_res
+        except Exception as _ap_err:
+            _safe_print(f"[Router] Approval error: {_ap_err}")
+
+        # ── FAST PATH 2D: Safety commands (dry run / action log / undo) ────
+        try:
+            ul_s = (user_input or "").strip().lower().rstrip("?.!")
+            if ul_s.startswith("dry run "):
+                target_cmd = (user_input or "").strip()[8:].strip()
+                return self._handle_dry_run(target_cmd)
+            if ul_s in ("what did you just do", "what have you done", "recent actions", "show action log"):
+                from Brain.intent_engine import IntentResult
+                return self._handle_action(
+                    IntentResult(intent="SYSTEM_CONTROL", confidence=1.0, tool="query_action_log", params={"mode": "recent", "limit": 5}, response=None, raw_output="stage1_log"),
+                    user_input,
+                )
+            if ul_s in ("did that email send", "did the email send", "was the email sent"):
+                from Brain.intent_engine import IntentResult
+                return self._handle_action(
+                    IntentResult(intent="SYSTEM_CONTROL", confidence=1.0, tool="query_action_log", params={"mode": "email"}, response=None, raw_output="stage1_email_check"),
+                    user_input,
+                )
+            if ul_s in ("undo that", "undo last action", "undo"):
+                from Brain.intent_engine import IntentResult
+                return self._handle_action(
+                    IntentResult(intent="SYSTEM_CONTROL", confidence=1.0, tool="undo_action", params={}, response=None, raw_output="stage1_undo"),
+                    user_input,
+                )
+        except Exception as _s1_err:
+            _safe_print(f"[Router] Stage 1 fast path error: {_s1_err}")
+
         # ── FAST PATH 3: Favorite song playback (prevent LLM example hallucination) ──
         try:
             from Brain.tools_registry import is_favorite_song_request
@@ -346,8 +386,40 @@ class IntentRouter:
         "PHONE_CONTROL": "phone",
     }
 
-    def _handle_action(self, result: IntentResult, user_input: str) -> Dict[str, Any]:
-        """Execute a tool based on the intent. Routes to agents when appropriate."""
+    def _handle_dry_run(self, target_cmd: str) -> Dict[str, Any]:
+        """Resolve tool, tier, and approval requirement without executing."""
+        from Brain.policy import format_dry_run
+        from Brain.tools_registry import is_favorite_song_request
+        tl = (target_cmd or "").lower().strip()
+        resolved_tool = None
+        resolved_params: Dict[str, Any] = {}
+
+        if self._try_whatsapp_fast_path(target_cmd):
+            w = self._try_whatsapp_fast_path(target_cmd)
+            resolved_tool, resolved_params = w.tool, w.params
+        elif "play" in tl and is_favorite_song_request(tl):
+            resolved_tool = "play_music_youtube" if "youtube" in tl else "play_music_spotify"
+            resolved_params = {"query": "my favorite song"} if "youtube" in tl else {"title": "my favorite song"}
+        elif tl.startswith(("run shell ", "shell ")):
+            cmd = target_cmd.split(" ", 2)[-1] if tl.startswith("run shell ") else target_cmd.split(" ", 1)[-1]
+            resolved_tool, resolved_params = "shell_run", {"command": cmd}
+        elif tl.startswith("delete file "):
+            resolved_tool, resolved_params = "file_delete", {"path": target_cmd[12:].strip()}
+        else:
+            res = self.engine.classify(target_cmd)
+            resolved_tool, resolved_params = res.tool, (res.params or {})
+
+        if not resolved_tool:
+            msg = f"Dry run: '{target_cmd}' does not map to a tool (would answer as query)."
+            speak_async(msg)
+            return {"status": "dry_run", "tool": None, "response": msg}
+
+        info = format_dry_run(resolved_tool, resolved_params)
+        speak_async(info["response"])
+        return info
+
+    def _handle_action(self, result: IntentResult, user_input: str, _bypass_approval: bool = False) -> Dict[str, Any]:
+        """Execute a tool based on the intent. Enforces Stage 1 policy/taint & routes to agents."""
         tool_name = result.tool
         params = dict(result.params or {})
         try:
@@ -361,6 +433,39 @@ class IntentRouter:
             pass
         
         print(f"[Router] Executing tool: {tool_name} with params: {params}")
+
+        # ===== STAGE 1 POLICY / EGRESS / APPROVAL GATE =====
+        if not _bypass_approval:
+            try:
+                from Brain.action_log import get_action_log
+                from Brain.policy import (
+                    check_egress_allowed,
+                    get_approval_manager,
+                    get_policy_state,
+                    get_tool_tier,
+                )
+                egress_ok, egress_err = check_egress_allowed(tool_name, params)
+                if not egress_ok:
+                    tier_e, _ = get_tool_tier(tool_name, params)
+                    get_action_log().record(tool_name, params, tier_e.label, "blocked_egress", egress_err)
+                    speak_async(egress_err)
+                    return {"status": "blocked", "intent": result.intent, "tool": tool_name, "error": egress_err, "response": egress_err}
+
+                tier, _ = get_tool_tier(tool_name, params)
+                policy = get_policy_state()
+                needs, reason = policy.needs_approval(tool_name, tier)
+                if needs:
+                    req = get_approval_manager().request(
+                        tool_name=tool_name,
+                        params=params,
+                        tier=tier,
+                        reason=reason,
+                        callback=lambda: self._handle_action(result, user_input, _bypass_approval=True),
+                    )
+                    speak_async(req["response"])
+                    return req
+            except Exception as _pol_err:
+                _safe_print(f"[Router] Policy gate error: {_pol_err}")
         
         # ===== AGENT ROUTING =====
         # Check if this intent should be handled by a dedicated agent
@@ -376,7 +481,7 @@ class IntentRouter:
         
         try:
             # Execute the tool (non-agent tools: weather, spotify, system, etc.)
-            tool_result = self.registry.execute(tool_name, params)
+            tool_result = self.registry.execute(tool_name, params, approved=_bypass_approval)
             
             # Special handling for tools that need conversational response (like weather)
             if tool_name == "get_weather" and isinstance(tool_result, str):
@@ -494,7 +599,12 @@ class IntentRouter:
                     "response": tool_result,  # For chained task output extraction
                 }
 
-            elif tool_name in ["analyze_screen", "mic_control", "guide_ui", "click_ui", "gods_eye", "show_avatar", "music_control"]:
+            elif tool_name in [
+                "analyze_screen", "mic_control", "guide_ui", "click_ui",
+                "gods_eye", "show_avatar", "music_control",
+                "shell_run", "file_delete", "file_write", "file_move", "file_copy",
+                "undo_action", "query_action_log",
+            ]:
                 response = tool_result if isinstance(tool_result, str) else str(tool_result)
                 speak_async(response)
                 if len(response) > 90:

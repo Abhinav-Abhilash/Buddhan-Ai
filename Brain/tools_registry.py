@@ -608,14 +608,73 @@ class ToolsRegistry:
             optional_params=["text"]
         ))
 
+        # ===== STAGE 1: SAFETY CORE & FILE/SHELL TOOLS =====
+
+        self.register(ToolDefinition(
+            name="shell_run",
+            description="Run a Windows shell command (requires explicit approval every time; never session-granted)",
+            handler=lambda params: self._handle_shell_run(params),
+            required_params=["command"],
+            optional_params=["timeout", "_approved"]
+        ))
+
+        self.register(ToolDefinition(
+            name="file_delete",
+            description="Safely delete a file inside BUDDHA_ALLOWED_DIRS by moving it to DATA/_trash",
+            handler=lambda params: self._handle_file_delete(params),
+            required_params=["path"],
+            optional_params=["_approved"]
+        ))
+
+        self.register(ToolDefinition(
+            name="file_write",
+            description="Write text to a file with undo backup and post-write verification",
+            handler=lambda params: self._handle_file_write(params),
+            required_params=["path", "content"]
+        ))
+
+        self.register(ToolDefinition(
+            name="file_move",
+            description="Move a file with undo support and verification",
+            handler=lambda params: self._handle_file_move(params),
+            required_params=["src", "dest"]
+        ))
+
+        self.register(ToolDefinition(
+            name="file_copy",
+            description="Copy a file with undo support and verification",
+            handler=lambda params: self._handle_file_copy(params),
+            required_params=["src", "dest"]
+        ))
+
+        self.register(ToolDefinition(
+            name="undo_action",
+            description="Undo the most recent reversible file or clipboard action",
+            handler=lambda params: self._handle_undo_action(params),
+            optional_params=[]
+        ))
+
+        self.register(ToolDefinition(
+            name="query_action_log",
+            description="Inspect recent executed actions or email send status from the SQLite audit log",
+            handler=lambda params: self._handle_query_action_log(params),
+            optional_params=["mode", "limit"]
+        ))
+
     def _handle_open_app(self, params: Dict, open_func: Callable):
-        """Handle opening single or multiple apps."""
+        """Handle opening single or multiple apps with outcome verification."""
+        from Brain.guards import OutcomeVerifier
         app_name = params.get("app_name", "")
         if isinstance(app_name, list):
+            notes = []
             for app in app_name:
                 open_func(app)
-        else:
-            open_func(app_name)
+                ok, note = OutcomeVerifier.verify_app_running(str(app), timeout=1.0)
+                notes.append(note)
+            return "; ".join(notes)
+        open_func(app_name)
+        ok, note = OutcomeVerifier.verify_app_running(str(app_name), timeout=1.0)
+        return note if not ok else f"Opened {app_name}."
     
     def _handle_open_web(self, params: Dict, open_func: Callable):
         """Handle opening websites with optional search."""
@@ -1699,6 +1758,101 @@ class ToolsRegistry:
         text = params.get("text") or "write an email"
         return get_email_flow().handle_turn(text).get("response", "")
 
+    def _handle_shell_run(self, params: Dict) -> str:
+        import subprocess
+        from Brain.guards import OutcomeVerifier
+        if not params.get("_approved"):
+            raise PermissionError("shell_run requires explicit per-command approval (no session grants).")
+        cmd = str(params.get("command", "")).strip()
+        timeout = int(params.get("timeout") or 30)
+        proc = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=timeout)
+        ok, vmsg = OutcomeVerifier.verify_shell_result(proc.returncode, proc.stderr)
+        out = (proc.stdout or "").strip()
+        if not ok:
+            raise RuntimeError(vmsg)
+        return out if out else vmsg
+
+    def _handle_file_delete(self, params: Dict) -> str:
+        from Brain.policy import validate_delete_path
+        from Brain.guards import OutcomeVerifier, get_undo_stack, move_to_trash
+        if not params.get("_approved"):
+            raise PermissionError("file_delete requires explicit exact-phrase approval and Outbox review.")
+        raw_path = str(params.get("path") or params.get("file_path") or "").strip()
+        ok, reason, resolved = validate_delete_path(raw_path)
+        if not ok or resolved is None:
+            raise PermissionError(reason)
+        if not resolved.exists():
+            raise FileNotFoundError(f"File not found: {resolved}")
+        if resolved.is_dir():
+            raise IsADirectoryError(f"Refused directory delete (files only): {resolved}")
+        trash_dest = move_to_trash(resolved)
+        get_undo_stack().push_file_delete_trash(str(resolved), str(trash_dest))
+        v_ok, v_msg = OutcomeVerifier.verify_file_deleted(str(resolved), trash_dest)
+        if not v_ok:
+            raise RuntimeError(v_msg)
+        return f"Moved '{resolved.name}' to _trash ({v_msg}). Say 'undo that' to restore."
+
+    def _handle_file_write(self, params: Dict) -> str:
+        from pathlib import Path
+        from Brain.guards import OutcomeVerifier, get_undo_stack
+        target = Path(str(params.get("path", ""))).expanduser().resolve()
+        content = str(params.get("content", ""))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        get_undo_stack().push_file_write(str(target))
+        target.write_text(content, encoding="utf-8")
+        v_ok, v_msg = OutcomeVerifier.verify_file_written(str(target))
+        if not v_ok:
+            raise RuntimeError(v_msg)
+        return v_msg
+
+    def _handle_file_move(self, params: Dict) -> str:
+        import shutil
+        from pathlib import Path
+        from Brain.guards import OutcomeVerifier, get_undo_stack
+        src = Path(str(params.get("src", ""))).expanduser().resolve()
+        dest = Path(str(params.get("dest", ""))).expanduser().resolve()
+        if not src.exists():
+            raise FileNotFoundError(f"Source missing: {src}")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        get_undo_stack().push_file_move(str(src), str(dest))
+        shutil.move(str(src), str(dest))
+        v_ok, v_msg = OutcomeVerifier.verify_file_written(str(dest))
+        if not v_ok:
+            raise RuntimeError(v_msg)
+        return f"Moved '{src.name}' -> '{dest}'."
+
+    def _handle_file_copy(self, params: Dict) -> str:
+        import shutil
+        from pathlib import Path
+        from Brain.guards import OutcomeVerifier, get_undo_stack
+        src = Path(str(params.get("src", ""))).expanduser().resolve()
+        dest = Path(str(params.get("dest", ""))).expanduser().resolve()
+        if not src.exists():
+            raise FileNotFoundError(f"Source missing: {src}")
+        existed = dest.is_file()
+        prev_bytes = dest.read_bytes() if existed else None
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        get_undo_stack().push_file_copy(str(dest), existed_before=existed, prev_bytes=prev_bytes)
+        shutil.copy2(str(src), str(dest))
+        v_ok, v_msg = OutcomeVerifier.verify_file_written(str(dest))
+        if not v_ok:
+            raise RuntimeError(v_msg)
+        return f"Copied '{src.name}' -> '{dest}'."
+
+    def _handle_undo_action(self, params: Dict) -> str:
+        from Brain.guards import get_undo_stack
+        ok, msg = get_undo_stack().undo_last()
+        return msg
+
+    def _handle_query_action_log(self, params: Dict) -> str:
+        from Brain.action_log import get_action_log
+        mode = str(params.get("mode", "recent")).lower()
+        log = get_action_log()
+        if mode == "email":
+            return log.did_email_send()
+        limit = int(params.get("limit") or 5)
+        return log.format_recent_summary(limit=limit)
+
     def register(self, tool: ToolDefinition):
         """Register a tool definition."""
         self._tools[tool.name] = tool
@@ -1707,34 +1861,58 @@ class ToolsRegistry:
         """Get a tool by name."""
         return self._tools.get(name)
     
-    def execute(self, tool_name: str, params: Dict[str, Any]) -> Any:
+    def execute(self, tool_name: str, params: Dict[str, Any], approved: bool = False) -> Any:
         """
-        Execute a tool with the given parameters.
-        
-        Args:
-            tool_name: Name of the tool to execute
-            params: Parameters for the tool
-            
-        Returns:
-            Result of the tool execution
-            
-        Raises:
-            ValueError: If tool not found or required params missing
+        Execute a tool with safety guards: egress check, loop guard, tier audit logging, and taint propagation.
         """
+        import time as _time
+        from Brain.action_log import get_action_log
+        from Brain.guards import get_loop_guard
+        from Brain.policy import TAINT_SOURCES, check_egress_allowed, get_policy_state, get_tool_tier
+
         tool = self.get_tool(tool_name)
-        
         if not tool:
             raise ValueError(f"Unknown tool: {tool_name}")
-        
+
+        exec_params = dict(params or {})
+        if approved:
+            exec_params["_approved"] = True
+
         # Validate required params
-        missing = [p for p in tool.required_params if p not in params or not params[p]]
+        missing = [p for p in tool.required_params if p not in exec_params or not exec_params[p]]
         if missing:
             raise ValueError(f"Missing required parameters for {tool_name}: {missing}")
-        
-        if tool.handler:
-            return tool.handler(params)
-        else:
+
+        tier, _ = get_tool_tier(tool_name, exec_params)
+        audit = get_action_log()
+
+        # Egress secret/PII check before web/http tools
+        egress_ok, egress_err = check_egress_allowed(tool_name, exec_params)
+        if not egress_ok:
+            audit.record(tool_name, exec_params, tier.label, "blocked_egress", egress_err)
+            raise PermissionError(egress_err)
+
+        # Loop guard check
+        loop_ok, loop_err = get_loop_guard().check_and_record(tool_name, exec_params)
+        if not loop_ok:
+            audit.record(tool_name, exec_params, tier.label, "blocked_loop", loop_err)
+            raise RuntimeError(loop_err)
+
+        if not tool.handler:
             raise ValueError(f"No handler registered for tool: {tool_name}")
+
+        t0 = _time.monotonic()
+        try:
+            res = tool.handler(exec_params)
+            dur_ms = int((_time.monotonic() - t0) * 1000)
+            if tool_name in TAINT_SOURCES:
+                get_policy_state().mark_tainted(tool_name)
+            audit.record(tool_name, exec_params, tier.label, "success", res, duration_ms=dur_ms)
+            return res
+        except Exception as exc:
+            dur_ms = int((_time.monotonic() - t0) * 1000)
+            audit.record(tool_name, exec_params, tier.label, "error", str(exc), duration_ms=dur_ms)
+            raise
     
     def get_tool_descriptions(self) -> str:
         """Get formatted descriptions of all tools for LLM context."""

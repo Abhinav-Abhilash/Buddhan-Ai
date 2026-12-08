@@ -35,6 +35,18 @@ def generate_text(
     Raises CloudLLMError with a clear message if unconfigured, timed out, or failed.
     """
     load_dotenv(override=False)
+    try:
+        from Brain.guards import CloudGuard
+        if not CloudGuard.cloud_allowed():
+            raise CloudLLMError("Cloud LLM calls are disabled under BUDDHA_PRIVACY_MODE=local_only.")
+        prompt, _ = CloudGuard.sanitize_for_cloud(prompt)
+        if system_instruction:
+            system_instruction, _ = CloudGuard.sanitize_for_cloud(system_instruction)
+    except CloudLLMError:
+        raise
+    except Exception:
+        pass
+
     api_key = (os.getenv("GEMINI_API_KEY") or "").strip()
     model = (os.getenv("GEMINI_MODEL") or "").strip()
 
