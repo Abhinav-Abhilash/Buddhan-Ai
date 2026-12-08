@@ -716,6 +716,29 @@ class ToolsRegistry:
             optional_params=["id"]
         ))
 
+        # ===== STAGE 6: FTS5 MEMORY, CLIPBOARD HISTORY & PERSONAS =====
+
+        self.register(ToolDefinition(
+            name="memory_recall_chat",
+            description="Search FTS5 conversation history by date (yesterday/today) or topic",
+            handler=lambda params: self._handle_memory_recall_chat(params),
+            optional_params=["query", "when"]
+        ))
+
+        self.register(ToolDefinition(
+            name="clipboard_search",
+            description="Search secret-filtered clipboard history (last 500 text entries)",
+            handler=lambda params: self._handle_clipboard_search(params),
+            optional_params=["query"]
+        ))
+
+        self.register(ToolDefinition(
+            name="set_persona",
+            description="Switch active assistant style persona (default, study_buddy, formal, short_answers)",
+            handler=lambda params: self._handle_set_persona(params),
+            required_params=["name"]
+        ))
+
     def _handle_open_app(self, params: Dict, open_func: Callable):
         """Handle opening single or multiple apps with outcome verification."""
         from Brain.guards import OutcomeVerifier
@@ -1964,6 +1987,22 @@ class ToolsRegistry:
         from Brain.background_tasks import get_task_runner
         tid = params.get("id")
         return get_task_runner().cancel(int(tid) if tid else None)
+
+    def _handle_memory_recall_chat(self, params: Dict) -> str:
+        from Brain.memory_store import get_memory_store
+        return get_memory_store().search_conversations(
+            query=str(params.get("query") or ""),
+            when=params.get("when"),
+        )
+
+    def _handle_clipboard_search(self, params: Dict) -> str:
+        from Brain.memory_store import get_memory_store
+        return get_memory_store().search_clipboard(query=str(params.get("query") or ""))
+
+    def _handle_set_persona(self, params: Dict) -> str:
+        from Brain.memory_store import get_memory_store
+        _, msg = get_memory_store().set_active_persona(str(params.get("name") or "default"))
+        return msg
 
     def register(self, tool: ToolDefinition):
         """Register a tool definition."""

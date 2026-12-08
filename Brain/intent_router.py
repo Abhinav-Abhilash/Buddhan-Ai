@@ -419,6 +419,77 @@ class IntentRouter:
         except Exception as _s5_err:
             _safe_print(f"[Router] Stage 5 fast path error: {_s5_err}")
 
+        # ── FAST PATH 2I: Stage 6 FTS5 Memory Review, Chat Search, Clipboard & Personas ──
+        try:
+            import re as _re_s6
+            from Brain.memory_store import get_memory_store
+
+            ul_s6 = _re_s6.sub(r"[?!.]+$", "", (user_input or "").strip()).strip()
+            ul_s6_l = ul_s6.lower()
+
+            if ul_s6_l in ("show new memories", "new memories", "review memories", "pending memories"):
+                msg = get_memory_store().format_new_memories()
+                show_results_in_popup("Memory Review", msg)
+                speak_async(msg.splitlines()[0])
+                return {"status": "success", "intent": "MEMORY_REVIEW", "response": msg}
+
+            m_keep = _re_s6.match(r"^(?:keep|approve)(?:\s+memory)?\s+#?(\d+)$", ul_s6_l)
+            if m_keep:
+                ok, msg = get_memory_store().keep_memory(int(m_keep.group(1)))
+                speak_async(msg)
+                return {"status": "success" if ok else "error", "intent": "MEMORY_KEEP", "response": msg}
+
+            m_forget = _re_s6.match(r"^(?:forget|reject|discard)(?:\s+memory)?\s+#?(\d+)$", ul_s6_l)
+            if m_forget:
+                ok, msg = get_memory_store().forget_memory(int(m_forget.group(1)))
+                speak_async(msg)
+                return {"status": "success" if ok else "error", "intent": "MEMORY_FORGET", "response": msg}
+
+            m_talk_y = _re_s6.match(r"^what\s+did\s+we\s+talk\s+about\s+(yesterday|today)(?:\s+about\s+(.+))?$", ul_s6_l)
+            if m_talk_y:
+                when_arg = m_talk_y.group(1)
+                topic_arg = (m_talk_y.group(2) or "").strip()
+                msg = get_memory_store().search_conversations(query=topic_arg, when=when_arg)
+                show_results_in_popup("Conversation Recall", msg)
+                speak_async(msg.splitlines()[0])
+                return {"status": "success", "intent": "CONVERSATION_RECALL", "response": msg}
+
+            m_talk_q = _re_s6.match(r"^what\s+did\s+we\s+(?:talk|discuss)\s+(?:about\s+)?(.+)$", ul_s6_l)
+            if m_talk_q:
+                topic_arg = m_talk_q.group(1).strip()
+                msg = get_memory_store().search_conversations(query=topic_arg)
+                show_results_in_popup("Conversation Recall", msg)
+                speak_async(msg.splitlines()[0])
+                return {"status": "success", "intent": "CONVERSATION_RECALL", "response": msg}
+
+            m_clip = _re_s6.match(r"^(?:what\s+did\s+i\s+copy(?:\s+about\s+(.+))?|search\s+clipboard(?:\s+for)?\s+(.+)|clipboard\s+history)$", ul_s6_l)
+            if m_clip:
+                q_clip = (m_clip.group(1) or m_clip.group(2) or "").strip()
+                msg = get_memory_store().search_clipboard(query=q_clip)
+                show_results_in_popup("Clipboard History", msg)
+                speak_async(msg.splitlines()[0])
+                return {"status": "success", "intent": "CLIPBOARD_SEARCH", "response": msg}
+
+            if ul_s6_l in ("list personas", "show personas", "which persona", "current persona"):
+                ms = get_memory_store()
+                msg = f"Active persona: {ms.get_active_persona().replace('_', ' ')}. Available: {', '.join(ms.list_personas())}."
+                speak_async(msg)
+                return {"status": "success", "intent": "PERSONA_LIST", "response": msg}
+
+            m_persona = (
+                _re_s6.match(r"^(?:switch(?:\s+persona)?\s+to|use|set)\s+(study\s+buddy|formal|short\s+answers|default)(?:\s+(?:mode|persona))?$", ul_s6_l)
+                or _re_s6.match(r"^(?:switch\s+to\s+|set\s+|use\s+)?(study\s+buddy|formal|short\s+answers|default)\s+(?:persona|mode)$", ul_s6_l)
+                or _re_s6.match(r"^(study\s+buddy|formal|short\s+answers|default)\s+persona$", ul_s6_l)
+                or _re_s6.match(r"^(short\s+answers)$", ul_s6_l)
+            )
+            if m_persona:
+                pname = m_persona.group(1).strip()
+                ok, msg = get_memory_store().set_active_persona(pname)
+                speak_async(msg)
+                return {"status": "success" if ok else "error", "intent": "PERSONA_SWITCH", "response": msg}
+        except Exception as _s6_err:
+            _safe_print(f"[Router] Stage 6 fast path error: {_s6_err}")
+
         # ── FAST PATH 3: Favorite song playback (prevent LLM example hallucination) ──
         try:
             from Brain.tools_registry import is_favorite_song_request

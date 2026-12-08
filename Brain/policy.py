@@ -67,6 +67,9 @@ TOOL_TIERS: Dict[str, RiskTier] = {
     "list_skills": RiskTier.T0,
     "memory_recall_chat": RiskTier.T0,
     "clipboard_search": RiskTier.T0,
+    "task_status": RiskTier.T0,
+    "cancel_task": RiskTier.T1,
+    "deep_research": RiskTier.T1,
 
     # T1: Reversible local UI / media / drafts
     "play_music_spotify": RiskTier.T1,

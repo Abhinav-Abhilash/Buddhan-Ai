@@ -725,6 +725,15 @@ class PrimaryBrain:
         except Exception as e:
             print(f"[PrimaryBrain] Memory recall error: {e}")
 
+        # Stage 6: Inject ONLY approved facts from FTS5 memory_store (never pending/rejected)
+        try:
+            from Brain.memory_store import get_memory_store
+            approved_ctx = get_memory_store().get_approved_context(user_input, limit=5)
+            if approved_ctx:
+                parts.append(approved_ctx)
+        except Exception as e:
+            print(f"[PrimaryBrain] FTS memory recall error: {e}")
+
         return "\n\n".join(parts)
 
     def _fetch_google_calendar_events(self, ref_date: str) -> list:
@@ -1173,6 +1182,13 @@ class PrimaryBrain:
                 f"You are {ASSISTANT_NAME}, a personal AI assistant. Current: {datetime.now().strftime('%A, %B %d, %Y %I:%M %p')}.",
                 f"Rules: 1-3 sentences max. Warm, natural, human. Address the user as '{ADDRESS_AS}' sometimes. NEVER explain reasoning.",
             ]
+            try:
+                from Brain.memory_store import get_memory_store
+                persona_prompt = get_memory_store().get_active_persona_prompt()
+                if persona_prompt:
+                    system_parts.append(f"STYLE / PERSONA: {persona_prompt}")
+            except Exception:
+                pass
             if memory_context:
                 # Trim memory to essentials
                 system_parts.append(memory_context[:500])
@@ -1332,10 +1348,19 @@ class PrimaryBrain:
                             )
                 
                 # 2. Log conversation
+                response_text = result.get("response", str(result))
+                intent = result.get("intent", "")
                 if self.memory and self.memory.is_available():
-                    response_text = result.get("response", str(result))
-                    intent = result.get("intent", "")
                     self.memory.log_conversation(user_input, response_text[:500], intent)
+
+                # 3. Stage 6 FTS5 conversation log + standard-tier reviewable fact extraction
+                try:
+                    from Brain.memory_store import get_memory_store
+                    ms = get_memory_store()
+                    ms.log_conversation(user_input, response_text[:500], intent)
+                    ms.extract_candidate_facts(user_input, response_text[:400])
+                except Exception as e_fts:
+                    print(f"[PrimaryBrain] Stage 6 FTS post-process error: {e_fts}")
             except Exception as e:
                 print(f"[PrimaryBrain] Post-process error: {e}")
 

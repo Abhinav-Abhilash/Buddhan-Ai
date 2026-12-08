@@ -219,6 +219,14 @@ def start_buddha_threads():
             print(f"[BUDDHA] Resumed {resumed} checkpointed background task(s)")
     except Exception as e:
         print(f"[BUDDHA] Background task resume skipped: {e}")
+
+    # Start Stage 6 lightweight text clipboard history watcher (last 500, secret-filtered)
+    try:
+        from Brain.memory_store import get_memory_store
+        get_memory_store().start_clipboard_watcher(interval=2.5)
+        print("[BUDDHA] Clipboard history watcher active")
+    except Exception as e:
+        print(f"[BUDDHA] Clipboard watcher skipped: {e}")
     
     return t1, t2, t3
 
