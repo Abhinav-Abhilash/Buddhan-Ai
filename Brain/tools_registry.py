@@ -739,6 +739,30 @@ class ToolsRegistry:
             required_params=["name"]
         ))
 
+        # ===== STAGE 7: SKILL.md LOADER & OPTIONAL MCP TOOLS =====
+
+        self.register(ToolDefinition(
+            name="list_skills",
+            description="List loaded SKILL.md skills from skills/",
+            handler=lambda params: self._handle_list_skills(params),
+            optional_params=[]
+        ))
+
+        self.register(ToolDefinition(
+            name="reload_skills",
+            description="Reload SKILL.md files and configured external MCP server tools",
+            handler=lambda params: self._handle_reload_skills(params),
+            optional_params=[]
+        ))
+
+        # Load configured optional MCP tools cleanly without delaying startup when none configured
+        try:
+            from Tools.MCP.mcp_client import get_configurable_mcp_client, load_mcp_server_configs
+            if load_mcp_server_configs():
+                get_configurable_mcp_client().register_into_registry(self)
+        except Exception as _mcp_init_err:
+            print(f"[Tools] Optional MCP startup registration skipped: {_mcp_init_err}")
+
     def _handle_open_app(self, params: Dict, open_func: Callable):
         """Handle opening single or multiple apps with outcome verification."""
         from Brain.guards import OutcomeVerifier
@@ -2003,6 +2027,21 @@ class ToolsRegistry:
         from Brain.memory_store import get_memory_store
         _, msg = get_memory_store().set_active_persona(str(params.get("name") or "default"))
         return msg
+
+    def _handle_list_skills(self, params: Dict) -> str:
+        from Brain.skills_loader import get_skills_manager
+        return get_skills_manager().format_skills_list()
+
+    def _handle_reload_skills(self, params: Dict) -> str:
+        from Brain.skills_loader import get_skills_manager
+        from Tools.MCP.mcp_client import get_configurable_mcp_client
+        _, s_msg = get_skills_manager().reload()
+        mcp_client = get_configurable_mcp_client()
+        n_srv = mcp_client.reload_configs()
+        if n_srv:
+            added = mcp_client.register_into_registry(self)
+            return f"{s_msg} Registered {len(added)} MCP tool(s) from {n_srv} server(s)."
+        return s_msg
 
     def register(self, tool: ToolDefinition):
         """Register a tool definition."""

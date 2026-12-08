@@ -490,6 +490,52 @@ class IntentRouter:
         except Exception as _s6_err:
             _safe_print(f"[Router] Stage 6 fast path error: {_s6_err}")
 
+        # ── FAST PATH 2J: Stage 7 Skills (SKILL.md) & External MCP Loader ──
+        try:
+            import re as _re_s7
+            from Brain.intent_engine import IntentResult
+            from Brain.skills_loader import get_skills_manager
+
+            ul_s7 = _re_s7.sub(r"[?!.]+$", "", (user_input or "").strip()).strip()
+            ul_s7_l = ul_s7.lower()
+
+            if ul_s7_l in ("list skills", "show skills", "what skills do you have"):
+                msg = get_skills_manager().format_skills_list()
+                show_results_in_popup("Skills", msg)
+                speak_async(msg.splitlines()[0])
+                return {"status": "success", "intent": "SKILLS_LIST", "response": msg}
+
+            if ul_s7_l in ("reload skills", "refresh skills", "reload mcp tools", "load mcp tools"):
+                from Brain.tools_registry import get_registry
+                msg = get_registry().execute("reload_skills", {})
+                speak_async(str(msg))
+                return {"status": "success", "intent": "SKILLS_RELOAD", "response": str(msg)}
+
+            matched_skill = get_skills_manager().match(ul_s7)
+            if matched_skill:
+                def _run_skill_step(tname: str, tparams: dict, app_flag: bool):
+                    return self._handle_action(
+                        IntentResult(
+                            intent="SKILL_STEP",
+                            confidence=1.0,
+                            tool=tname,
+                            params=tparams,
+                            response=None,
+                            raw_output=user_input,
+                        ),
+                        f"{user_input} [{tname}]",
+                        _bypass_approval=app_flag,
+                    )
+
+                sk_res = get_skills_manager().execute_skill(matched_skill, step_runner=_run_skill_step)
+                if sk_res.get("response"):
+                    show_results_in_popup(f"Skill: {matched_skill.name}", sk_res["response"])
+                    if sk_res.get("status") != "approval_required":
+                        speak_async(sk_res["response"][:220])
+                return sk_res
+        except Exception as _s7_err:
+            _safe_print(f"[Router] Stage 7 fast path error: {_s7_err}")
+
         # ── FAST PATH 3: Favorite song playback (prevent LLM example hallucination) ──
         try:
             from Brain.tools_registry import is_favorite_song_request

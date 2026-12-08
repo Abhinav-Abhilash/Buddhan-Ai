@@ -277,3 +277,277 @@ def format_obsidian_results(results: Any) -> str:
         return f"Error: {results['error']}"
     
     return f"Obsidian notes: {results}"
+
+
+# ============================================================================
+# Stage 7: Configurable External MCP Client (.env / JSON stdio & HTTP)
+# ============================================================================
+
+import os as _os
+import re as _re
+import urllib.request as _urllib_req
+from pathlib import Path as _Path
+
+
+_PROJECT_ROOT = _Path(__file__).resolve().parent.parent.parent
+_DEFAULT_MCP_CONFIG = _PROJECT_ROOT / "DATA" / "mcp_servers.json"
+
+
+@dataclass
+class MCPServerConfig:
+    name: str
+    transport: str  # "stdio" or "http"
+    command: Optional[str] = None
+    args: List[str] = None
+    env: Dict[str, str] = None
+    url: Optional[str] = None
+    headers: Dict[str, str] = None
+    enabled: bool = True
+
+    def __post_init__(self):
+        if self.args is None:
+            self.args = []
+        if self.env is None:
+            self.env = {}
+        if self.headers is None:
+            self.headers = {}
+
+
+def load_mcp_server_configs(config_path: Optional[str | _Path] = None) -> List[MCPServerConfig]:
+    """Read optional MCP server configs from .env (MCP_SERVERS_JSON / BUDDHA_MCP_CONFIG) and JSON file."""
+    raw_servers: Dict[str, Any] = {}
+
+    cfg_file = None
+    if config_path:
+        cfg_file = _Path(config_path)
+    else:
+        env_path = _os.getenv("BUDDHA_MCP_CONFIG", "").strip()
+        if env_path:
+            cfg_file = _Path(env_path)
+        elif _DEFAULT_MCP_CONFIG.exists():
+            cfg_file = _DEFAULT_MCP_CONFIG
+
+    if cfg_file and cfg_file.exists():
+        try:
+            data = json.loads(cfg_file.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                raw_servers.update(data.get("mcpServers") or data.get("servers") or data)
+        except Exception as exc:
+            print(f"[MCP] Failed reading {cfg_file}: {exc}")
+
+    inline = _os.getenv("MCP_SERVERS_JSON", "").strip()
+    if inline:
+        try:
+            data = json.loads(inline)
+            if isinstance(data, dict):
+                raw_servers.update(data.get("mcpServers") or data.get("servers") or data)
+        except Exception as exc:
+            print(f"[MCP] Failed parsing MCP_SERVERS_JSON: {exc}")
+
+    configs: List[MCPServerConfig] = []
+    for name, spec in raw_servers.items():
+        if not isinstance(spec, dict):
+            continue
+        if spec.get("enabled") is False:
+            continue
+        transport = str(spec.get("transport") or ("http" if spec.get("url") else "stdio")).lower()
+        configs.append(
+            MCPServerConfig(
+                name=str(name).strip(),
+                transport=transport,
+                command=spec.get("command"),
+                args=list(spec.get("args") or []),
+                env={str(k): str(v) for k, v in (spec.get("env") or {}).items()},
+                url=spec.get("url"),
+                headers={str(k): str(v) for k, v in (spec.get("headers") or {}).items()},
+                enabled=bool(spec.get("enabled", True)),
+            )
+        )
+    return configs
+
+
+class ConfigurableMCPClient:
+    """Lightweight JSON-RPC 2.0 client for configured external MCP servers (stdio / HTTP)."""
+
+    def __init__(self, configs: Optional[List[MCPServerConfig]] = None):
+        self.configs: Dict[str, MCPServerConfig] = {}
+        self.discovered_tools: Dict[str, List[MCPTool]] = {}
+        self._lock = threading.RLock()
+        if configs is not None:
+            for c in configs:
+                self.configs[c.name] = c
+        else:
+            self.reload_configs()
+
+    def reload_configs(self, config_path: Optional[str | _Path] = None) -> int:
+        with self._lock:
+            self.configs = {c.name: c for c in load_mcp_server_configs(config_path)}
+            return len(self.configs)
+
+    @staticmethod
+    def _rpc_stdio(cfg: MCPServerConfig, requests: List[Dict[str, Any]], timeout: float = 6.0) -> List[Dict[str, Any]]:
+        if not cfg.command:
+            raise ValueError(f"MCP stdio server '{cfg.name}' missing command")
+        env = _os.environ.copy()
+        env.update(cfg.env or {})
+        payload = "\n".join(json.dumps(r) for r in requests) + "\n"
+        proc = subprocess.run(
+            [cfg.command, *(cfg.args or [])],
+            input=payload,
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=timeout,
+        )
+        responses: List[Dict[str, Any]] = []
+        for line in (proc.stdout or "").splitlines():
+            line_s = line.strip()
+            if not line_s:
+                continue
+            try:
+                responses.append(json.loads(line_s))
+            except Exception:
+                pass
+        return responses
+
+    @staticmethod
+    def _rpc_http(cfg: MCPServerConfig, req_obj: Dict[str, Any], timeout: float = 6.0) -> Dict[str, Any]:
+        if not cfg.url:
+            raise ValueError(f"MCP http server '{cfg.name}' missing url")
+        headers = {"Content-Type": "application/json", "Accept": "application/json"}
+        headers.update(cfg.headers or {})
+        body = json.dumps(req_obj).encode("utf-8")
+        req = _urllib_req.Request(cfg.url, data=body, headers=headers, method="POST")
+        with _urllib_req.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    def discover_server_tools(self, cfg: MCPServerConfig, timeout: float = 6.0) -> List[MCPTool]:
+        init_req = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "buddha", "version": "1.0"}},
+        }
+        list_req = {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}
+
+        tools_raw: List[Dict[str, Any]] = []
+        if cfg.transport == "http":
+            self._rpc_http(cfg, init_req, timeout=timeout)
+            res = self._rpc_http(cfg, list_req, timeout=timeout)
+            tools_raw = (res.get("result") or {}).get("tools") or []
+        else:
+            resps = self._rpc_stdio(cfg, [init_req, list_req], timeout=timeout)
+            for r in resps:
+                if r.get("id") == 2 and isinstance(r.get("result"), dict):
+                    tools_raw = r["result"].get("tools") or []
+                    break
+
+        parsed: List[MCPTool] = []
+        for item in tools_raw:
+            if not isinstance(item, dict) or not item.get("name"):
+                continue
+            parsed.append(
+                MCPTool(
+                    name=str(item["name"]),
+                    description=str(item.get("description") or f"MCP tool {item['name']} on {cfg.name}"),
+                    server=cfg.name,
+                    parameters=dict(item.get("inputSchema") or {}),
+                )
+            )
+        return parsed
+
+    def discover_all(self, timeout: float = 6.0) -> Dict[str, List[MCPTool]]:
+        with self._lock:
+            out: Dict[str, List[MCPTool]] = {}
+            for name, cfg in self.configs.items():
+                try:
+                    out[name] = self.discover_server_tools(cfg, timeout=timeout)
+                except Exception as exc:
+                    print(f"[MCP] Discovery skipped for '{name}': {exc}")
+                    out[name] = []
+            self.discovered_tools = out
+            return out
+
+    def call_tool(self, server_name: str, tool_name: str, arguments: Optional[Dict[str, Any]] = None, timeout: float = 10.0) -> str:
+        with self._lock:
+            cfg = self.configs.get(server_name)
+        if not cfg:
+            raise ValueError(f"MCP server '{server_name}' is not configured")
+
+        init_req = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "buddha", "version": "1.0"}},
+        }
+        call_req = {
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {"name": tool_name, "arguments": dict(arguments or {})},
+        }
+        result_obj: Dict[str, Any] = {}
+        if cfg.transport == "http":
+            self._rpc_http(cfg, init_req, timeout=timeout)
+            resp = self._rpc_http(cfg, call_req, timeout=timeout)
+            result_obj = resp.get("result") or resp.get("error") or resp
+        else:
+            resps = self._rpc_stdio(cfg, [init_req, call_req], timeout=timeout)
+            for r in resps:
+                if r.get("id") == 2:
+                    result_obj = r.get("result") or r.get("error") or r
+                    break
+
+        if isinstance(result_obj, dict) and isinstance(result_obj.get("content"), list):
+            texts = [str(c.get("text", "")) for c in result_obj["content"] if isinstance(c, dict) and c.get("text")]
+            if texts:
+                return "\n".join(texts)
+        return json.dumps(result_obj) if isinstance(result_obj, (dict, list)) else str(result_obj)
+
+    def register_into_registry(self, registry=None) -> List[str]:
+        """Discover configured MCP tools and register them in ToolsRegistry defaulting to T2."""
+        from Brain.policy import TOOL_TIERS, RiskTier
+        from Brain.tools_registry import ToolDefinition, get_registry
+
+        reg = registry or get_registry()
+        discovered = self.discover_all()
+        registered: List[str] = []
+
+        for srv_name, tools in discovered.items():
+            for mt in tools:
+                safe_srv = _re.sub(r"[^a-zA-Z0-9_]", "_", srv_name).strip("_")
+                safe_tool = _re.sub(r"[^a-zA-Z0-9_]", "_", mt.name).strip("_")
+                reg_name = f"mcp_{safe_srv}_{safe_tool}"
+
+                # Stage 7 policy: external MCP tools default to T2
+                TOOL_TIERS.setdefault(reg_name, RiskTier.T2)
+
+                props = (mt.parameters or {}).get("properties") if isinstance(mt.parameters, dict) else {}
+                req_params = list((mt.parameters or {}).get("required") or []) if isinstance(mt.parameters, dict) else []
+                opt_params = [k for k in (props or {}).keys() if k not in req_params]
+
+                def _make_handler(s_name: str, t_name: str):
+                    return lambda params: self.call_tool(s_name, t_name, params)
+
+                reg.register(
+                    ToolDefinition(
+                        name=reg_name,
+                        description=f"[MCP:{srv_name}] {mt.description}",
+                        handler=_make_handler(srv_name, mt.name),
+                        required_params=req_params,
+                        optional_params=opt_params,
+                    )
+                )
+                registered.append(reg_name)
+        return registered
+
+
+_configurable_mcp_client: Optional[ConfigurableMCPClient] = None
+
+
+def get_configurable_mcp_client() -> ConfigurableMCPClient:
+    global _configurable_mcp_client
+    if _configurable_mcp_client is None:
+        _configurable_mcp_client = ConfigurableMCPClient()
+    return _configurable_mcp_client
+
