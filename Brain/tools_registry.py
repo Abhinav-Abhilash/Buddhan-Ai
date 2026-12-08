@@ -5,7 +5,7 @@ Maps intent types to executable tool functions with validation.
 
 import sys
 import os
-from typing import Dict, Any, Callable, Optional, List, Union
+from typing import Dict, Any, Callable, Optional, List, Union, Tuple
 import random
 import re
 from dataclasses import dataclass, field
@@ -272,11 +272,20 @@ class ToolsRegistry:
             optional_params=["original_query"]
         ))
         
-        # Find/Search via Claude Desktop - pastes query as-is (no enhancement)
+        # Find/Search via Gemini app (or Chrome -> gemini.google.com fallback)
+        self.register(ToolDefinition(
+            name="find_gemini",
+            description="Open Gemini app (or Chrome -> gemini.google.com/app) and paste your query",
+            handler=lambda params: self._handle_find_gemini(params),
+            required_params=[],
+            optional_params=["original_query"]
+        ))
+
+        # Backwards-compatible alias routed to Gemini instead of Claude
         self.register(ToolDefinition(
             name="find_claude",
-            description="Find/search information using Claude Desktop - pastes your query as-is",
-            handler=lambda params: self._handle_find_claude(params),
+            description="Find/search information using Gemini app (or Chrome -> Gemini fallback)",
+            handler=lambda params: self._handle_find_gemini(params),
             required_params=["original_query"],
             optional_params=[]
         ))
@@ -776,6 +785,10 @@ class ToolsRegistry:
         """Handle opening single or multiple apps with outcome verification."""
         from Brain.guards import OutcomeVerifier
         app_name = params.get("app_name", "")
+        if isinstance(app_name, str) and app_name.strip().lower() in ("gemini", "google gemini", "gemini app"):
+            res = self._handle_find_gemini({"original_query": ""})
+            if isinstance(res, dict):
+                return res.get("response") or ("Opened Gemini." if res.get("success") else "Could not open Gemini.")
         if isinstance(app_name, list):
             notes = []
             for app in app_name:
@@ -976,66 +989,108 @@ class ToolsRegistry:
             threading.Thread(target=speak, args=("Sorry, I couldn't open ChatGPT.",), daemon=True).start()
             return {"success": False, "error": str(e)}
     
-    def _handle_find_claude(self, params: Dict):
-        """Open Claude Desktop and paste the query as-is (no enhancement)."""
-        import pyautogui as gui
-        import time
-        import webbrowser
-        import pyperclip
-        from TextToSpeech.Fast_DF_TTS import speak
-        import threading
-        
-        # Get the original query (no enhancement)
-        query = params.get("original_query", "")
-        
-        if not query:
-            threading.Thread(target=speak, args=("I didn't catch what you want to find.",), daemon=True).start()
-            return {"success": False, "error": "No query provided"}
-        
-        print(f"[BUDDHA] Opening Claude Desktop to find: {query}")
-        
-        # Speak confirmation
-        threading.Thread(target=speak, args=("Opening Claude to find that.",), daemon=True).start()
-        
+    def _find_gemini_app_shortcut(self) -> Optional[str]:
+        """Search Windows Start Menu folders for an installed Gemini app/PWA shortcut."""
+        from pathlib import Path
+        roots = [
+            Path(os.getenv("APPDATA", "")) / "Microsoft" / "Windows" / "Start Menu" / "Programs",
+            Path(os.getenv("PROGRAMDATA", r"C:\ProgramData")) / "Microsoft" / "Windows" / "Start Menu" / "Programs",
+        ]
+        for root in roots:
+            if not root.exists():
+                continue
+            for lnk in root.rglob("*.lnk"):
+                if "gemini" in lnk.stem.lower():
+                    return str(lnk)
+        return None
+
+    def _find_chrome_executable(self) -> Optional[str]:
+        candidates = [
+            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+            os.path.join(os.getenv("LOCALAPPDATA", ""), r"Google\Chrome\Application\chrome.exe"),
+        ]
+        for c in candidates:
+            if c and os.path.exists(c):
+                return c
+        import shutil
+        return shutil.which("chrome")
+
+    def _open_gemini_app_or_chrome(self) -> Tuple[str, bool]:
+        """Try opening the Gemini desktop/PWA app; fall back to opening Chrome at gemini.google.com/app."""
+        # 1. Focus an already-open Gemini window if present
         try:
-            # Copy the improved query to clipboard first
+            import pygetwindow as gw
+            for win in gw.getAllWindows():
+                title = (getattr(win, "title", "") or "").lower()
+                if "gemini" in title and getattr(win, "visible", True):
+                    try:
+                        win.activate()
+                    except Exception:
+                        pass
+                    return "gemini_app", True
+        except Exception:
+            pass
+
+        # 2. Launch installed Gemini Start Menu app / PWA shortcut
+        shortcut = self._find_gemini_app_shortcut()
+        if shortcut:
+            try:
+                os.startfile(shortcut)
+                return "gemini_app", True
+            except Exception:
+                pass
+
+        # 3. Try exact-match AppOpener for "gemini"
+        try:
+            from AppOpener import open as app_open  # type: ignore
+            app_open("gemini", match_closest=False, throw_error=True)
+            return "gemini_app", True
+        except Exception:
+            pass
+
+        # 4. Fallback: open Google Chrome directly to Gemini
+        gemini_url = "https://gemini.google.com/app"
+        chrome_exe = self._find_chrome_executable()
+        if chrome_exe:
+            import subprocess
+            subprocess.Popen([chrome_exe, gemini_url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return "chrome_gemini", True
+
+        import webbrowser
+        webbrowser.open(gemini_url)
+        return "chrome_gemini", True
+
+    def _handle_find_gemini(self, params: Dict):
+        """Open Gemini app (or Chrome -> gemini.google.com/app) and paste query if given."""
+        import time
+        import threading
+        import pyperclip
+        import pyautogui as gui
+        from TextToSpeech.Fast_DF_TTS import speak
+
+        query = str(params.get("original_query") or "").strip()
+        if query:
             pyperclip.copy(query)
-            print(f"[BUDDHA] Copied query to clipboard: {query}")
-            
-            # Open Claude Desktop using URL protocol
-            webbrowser.open("claude://")
-            print("[BUDDHA] Opened Claude Desktop")
-            
-            # Wait for Claude to fully load
-            time.sleep(4)
-            
-            # Use Ctrl+N to create new chat (this focuses the input field automatically)
-            print("[BUDDHA] Creating new chat (Ctrl+N)...")
-            gui.hotkey("ctrl", "n")
-            time.sleep(1.5)  # Wait for new chat to be ready
-            
-            # Clear any existing text in the input (in case there's template text)
-            print("[BUDDHA] Clearing chat box...")
-            gui.hotkey("ctrl", "a")
-            time.sleep(0.2)
-            gui.press("backspace")
-            time.sleep(0.3)
-            
-            # Now paste the query - input should be focused and clear
-            print("[BUDDHA] Pasting query...")
-            gui.hotkey("ctrl", "v")
-            time.sleep(0.5)
-            
-            print(f"[BUDDHA] [OK] Successfully pasted query to Claude")
-            
-            return {"success": True, "query": query}
-            
+
+        print(f"[BUDDHA] Opening Gemini (query={query[:50]!r})")
+        try:
+            mode, _ = self._open_gemini_app_or_chrome()
+            if query:
+                time.sleep(2.5)
+                gui.hotkey("ctrl", "v")
+            msg = "Opened Gemini app." if mode == "gemini_app" else "Opened Gemini in Chrome."
+            threading.Thread(target=speak, args=(msg,), daemon=True).start()
+            return {"success": True, "mode": mode, "query": query, "response": msg}
         except Exception as e:
-            print(f"[BUDDHA] Claude error: {e}")
-            import traceback
-            traceback.print_exc()
-            threading.Thread(target=speak, args=("Sorry, I couldn't open Claude Desktop.",), daemon=True).start()
-            return {"success": False, "error": str(e)}
+            print(f"[BUDDHA] Gemini launch error: {e}")
+            msg = "Couldn't open Gemini."
+            threading.Thread(target=speak, args=(msg,), daemon=True).start()
+            return {"success": False, "error": str(e), "response": msg}
+
+    def _handle_find_claude(self, params: Dict):
+        """Backwards-compatible alias that opens Gemini instead of Claude."""
+        return self._handle_find_gemini(params)
     
     def _handle_whatsapp(self, params: Dict):
         """Handle WhatsApp commands by directly using parsed contact/message."""

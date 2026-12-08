@@ -21,9 +21,9 @@ INTENT_SYSTEM_PROMPT = f"You are {ASSISTANT_NAME}, " + """a voice assistant. Par
 3. **RESEARCH** â†’ RESEARCH (opens ChatGPT)
    Contains "research" â†’ research_chatgpt. Generate improved_query from original.
 
-4. **FIND** â†’ FIND_CLAUDE (opens Claude Desktop)
-   Contains "find" + general topic (NOT GitHub/repos/code) â†’ find_claude.
-   "find information about X" â†’ find_claude.
+4. **FIND** -> FIND_CLAUDE (opens Gemini app, or Chrome to Gemini if app is absent)
+   Contains "find" + general topic (NOT GitHub/repos/code) -> find_gemini.
+   "find information about X" -> find_gemini.
 
 5. **OPEN** â†’ OPEN_APP or OPEN_WEB
    "open chrome" â†’ OPEN_APP. "open youtube" â†’ OPEN_WEB.
@@ -132,6 +132,7 @@ SPATIAL_TRACKING, PHONE_CONTROL, QUERY_GENERAL, UNKNOWN
 - create_obsidian_note: {title, content}
 - get_weather: {location?}
 - research_chatgpt: {original_query, improved_query}
+- find_gemini: {original_query}
 - find_claude: {original_query}
 - mcp_web_search: {query}
 - mcp_image_search: {query}

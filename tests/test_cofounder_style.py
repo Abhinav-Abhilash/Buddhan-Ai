@@ -152,6 +152,41 @@ class CofounderStyleTests(unittest.TestCase):
             shared_state.set_error_state(False)
             self.assertEqual(shared_state.get_buddha_state(), "idle")
 
+    def test_06_gemini_replaces_claude_app_or_chrome(self):
+        from Brain.fast_path import try_fast_path
+        from Brain.tools_registry import ToolsRegistry
+
+        fp = try_fast_path("open gemini")
+        self.assertIsNotNone(fp)
+        self.assertEqual(fp["result"].tool, "find_gemini")
+
+        reg = ToolsRegistry()
+        # Case 1: No Gemini app -> opens Chrome to https://gemini.google.com/app
+        with patch.object(reg, "_find_gemini_app_shortcut", return_value=None), \
+             patch.object(reg, "_find_chrome_executable", return_value=r"C:\Program Files\Google\Chrome\Application\chrome.exe"), \
+             patch("subprocess.Popen") as mock_popen, \
+             patch("pyperclip.copy"), \
+             patch("pyautogui.hotkey"), \
+             patch("time.sleep"), \
+             patch("TextToSpeech.Fast_DF_TTS.speak"):
+            res_web = reg.execute("find_claude", {"original_query": "quantum error correction"})
+        self.assertEqual(res_web["mode"], "chrome_gemini")
+        mock_popen.assert_called_once()
+        launched_args = mock_popen.call_args[0][0]
+        self.assertIn("chrome.exe", launched_args[0].lower())
+        self.assertEqual(launched_args[1], "https://gemini.google.com/app")
+
+        # Case 2: Gemini app shortcut exists -> opens app directly (not Chrome)
+        with patch.object(reg, "_find_gemini_app_shortcut", return_value=r"C:\Fake\Google Gemini.lnk"), \
+             patch("os.startfile", create=True) as mock_start, \
+             patch("pyperclip.copy"), \
+             patch("pyautogui.hotkey"), \
+             patch("time.sleep"), \
+             patch("TextToSpeech.Fast_DF_TTS.speak"):
+            res_app = reg.execute("find_gemini", {"original_query": "roadmap"})
+        self.assertEqual(res_app["mode"], "gemini_app")
+        mock_start.assert_called_once_with(r"C:\Fake\Google Gemini.lnk")
+
 
 if __name__ == "__main__":
     unittest.main()

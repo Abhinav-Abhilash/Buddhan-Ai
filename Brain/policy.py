@@ -86,6 +86,7 @@ TOOL_TIERS: Dict[str, RiskTier] = {
     "stop_chat": RiskTier.T1,
     "research_chatgpt": RiskTier.T1,
     "find_claude": RiskTier.T1,
+    "find_gemini": RiskTier.T1,
     "browser_navigate": RiskTier.T1,
     "browser_navigate_back": RiskTier.T1,
     "browser_navigate_forward": RiskTier.T1,
@@ -161,6 +162,7 @@ WEB_EGRESS_TOOLS = {
     "browser_fill_form",
     "research_chatgpt",
     "find_claude",
+    "find_gemini",
 }
 
 # Patterns that escalate shell_run from T2 -> T3

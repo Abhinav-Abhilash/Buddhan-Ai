@@ -242,6 +242,9 @@ def try_fast_path(user_input: str) -> Optional[Dict[str, Any]]:
         app = m_close_app.group(1).strip()
         return {"kind": "action", "result": IntentResult("CLOSE_APP", 1.0, "close_app", {"app_name": app}, None, "fast_path")}
 
+    if cl in ("open gemini", "open gemini app", "launch gemini", "start gemini", "open google gemini"):
+        return {"kind": "action", "result": IntentResult("FIND_CLAUDE", 1.0, "find_gemini", {"original_query": ""}, None, "fast_path")}
+
     m_open = re.match(r"^(?:open|launch|start)\s+([a-z0-9 ._+-]{2,35})$", cl)
     if m_open:
         target = m_open.group(1).strip()

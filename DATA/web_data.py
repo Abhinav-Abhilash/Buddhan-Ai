@@ -35,6 +35,7 @@ websites = {
     "vercel": "https://vercel.com",
 
     # AI platforms & tools
+    "gemini": "https://gemini.google.com/app",
     "gpt": "https://chat.openai.com",
     "openai": "https://www.openai.com",
     "open router": "https://openrouter.ai",
