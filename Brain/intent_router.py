@@ -305,19 +305,16 @@ class IntentRouter:
                 target_cmd = (user_input or "").strip()[8:].strip()
                 return self._handle_dry_run(target_cmd)
             if ul_s in ("what did you just do", "what have you done", "recent actions", "show action log"):
-                from Brain.intent_engine import IntentResult
                 return self._handle_action(
                     IntentResult(intent="SYSTEM_CONTROL", confidence=1.0, tool="query_action_log", params={"mode": "recent", "limit": 5}, response=None, raw_output="stage1_log"),
                     user_input,
                 )
             if ul_s in ("did that email send", "did the email send", "was the email sent"):
-                from Brain.intent_engine import IntentResult
                 return self._handle_action(
                     IntentResult(intent="SYSTEM_CONTROL", confidence=1.0, tool="query_action_log", params={"mode": "email"}, response=None, raw_output="stage1_email_check"),
                     user_input,
                 )
             if ul_s in ("undo that", "undo last action", "undo"):
-                from Brain.intent_engine import IntentResult
                 return self._handle_action(
                     IntentResult(intent="SYSTEM_CONTROL", confidence=1.0, tool="undo_action", params={}, response=None, raw_output="stage1_undo"),
                     user_input,
@@ -529,7 +526,6 @@ class IntentRouter:
         # ── FAST PATH 2J: Stage 7 Skills (SKILL.md) & External MCP Loader ──
         try:
             import re as _re_s7
-            from Brain.intent_engine import IntentResult
             from Brain.skills_loader import get_skills_manager
 
             ul_s7 = _re_s7.sub(r"[?!.]+$", "", (user_input or "").strip()).strip()
@@ -608,7 +604,6 @@ class IntentRouter:
             from Brain.tools_registry import is_favorite_song_request
             ul = (user_input or "").lower()
             if "play" in ul and is_favorite_song_request(ul):
-                from Brain.intent_engine import IntentResult
                 if "youtube" in ul or "yt" in ul:
                     fav_result = IntentResult(
                         intent="PLAY_MEDIA",
@@ -635,7 +630,6 @@ class IntentRouter:
         try:
             import re as _re
             from Tools.Simple_Automations.music_player import get_music_player
-            from Brain.intent_engine import IntentResult
 
             ul_clean = _re.sub(r"[^\w\s']", " ", (user_input or "").lower()).strip()
             ul_clean = _re.sub(r"\s+", " ", ul_clean)
@@ -717,7 +711,6 @@ class IntentRouter:
         if "research" in user_input.lower():
             print(f"[Router] Hardcoded keyword 'research' detected -> Forcing ChatGPT")
             # Create a synthetic result to bypass LLM classification
-            from Brain.intent_engine import IntentResult
             # We use the raw input as the query since we are bypassing the LLM's query improvement
             result = IntentResult(
                 intent="RESEARCH",

@@ -175,12 +175,18 @@ class Stage1SafetyTests(unittest.TestCase):
         self.assertIn("A-B-C-A-B-C", msg_abc)
 
     def test_07_undo_stack_limit_and_outcome_verifier(self):
+        import time
         with tempfile.TemporaryDirectory() as tmpdir:
             u = UndoStack(maxlen=50)
             f = Path(tmpdir) / "note.txt"
             f.write_text("v1", encoding="utf-8")
             u.push_file_write(str(f))
-            f.write_text("v2", encoding="utf-8")
+            for _ in range(5):
+                try:
+                    f.write_text("v2", encoding="utf-8")
+                    break
+                except PermissionError:
+                    time.sleep(0.05)
             self.assertTrue(OutcomeVerifier.verify_file_written(str(f))[0])
             ok, _ = u.undo_last()
             self.assertTrue(ok)

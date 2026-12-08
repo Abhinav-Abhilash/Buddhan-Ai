@@ -261,24 +261,29 @@ class SpeechBuffer:
     def is_stop_command(text: str) -> bool:
         """
         Check if text contains a 'buddha stop' (or variant) command.
-        Uses exact substring match + fuzzy matching.
+        Uses exact substring match + guarded fuzzy matching on short stop utterances.
         """
-        text_lower = text.lower().strip()
+        text_lower = (text or "").lower().strip()
+        if not text_lower:
+            return False
 
         # Exact substring match
         for phrase in STOP_PHRASES:
             if phrase in text_lower:
                 return True
 
-        # Fuzzy match on first 2-3 words
+        # Fuzzy match ONLY for short utterances so phrases like "hey buddha please ..."
+        # never false-match "hey buddha stop"
         words = text_lower.split()
-        if len(words) >= 2:
+        if 2 <= len(words) <= 4:
+            stop_stems = ("stop", "halt", "cancel", "abort", "shut")
+            has_stop_stem = any(st in text_lower for st in stop_stems)
             for n in (3, 2):
                 if len(words) >= n:
                     potential = " ".join(words[:n])
                     for phrase in STOP_PHRASES:
                         score = SequenceMatcher(None, potential, phrase).ratio()
-                        if score >= STOP_SIMILARITY_THRESHOLD:
+                        if score >= 0.80 or (has_stop_stem and score >= STOP_SIMILARITY_THRESHOLD):
                             return True
 
         return False

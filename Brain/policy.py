@@ -68,6 +68,8 @@ TOOL_TIERS: Dict[str, RiskTier] = {
     "memory_recall_chat": RiskTier.T0,
     "clipboard_search": RiskTier.T0,
     "task_status": RiskTier.T0,
+    "morning_briefing": RiskTier.T0,
+    "outbox_manage": RiskTier.T0,
     "cancel_task": RiskTier.T1,
     "deep_research": RiskTier.T1,
 
@@ -96,6 +98,8 @@ TOOL_TIERS: Dict[str, RiskTier] = {
     "set_persona": RiskTier.T1,
     "reload_skills": RiskTier.T1,
     "enroll_voice": RiskTier.T1,
+    "scheduler_manage": RiskTier.T1,
+    "run_routine": RiskTier.T1,
 
     # T2: Consequential (writes, external sends/posts, browser typing, phone, shell default)
     "create_file": RiskTier.T2,
@@ -200,6 +204,9 @@ def get_tool_tier(tool_name: str, params: Optional[Dict[str, Any]] = None) -> Tu
     if tool_name == "shell_run":
         tier, reason = classify_shell_command(str(params.get("command", "")))
         return tier, reason
+
+    if tool_name == "scheduler_manage" and str(params.get("action", "")).lower() == "list":
+        return RiskTier.T0, "scheduler_list"
 
     if tool_name == "email_send" or tool_name in ("gmail_send", "gmail_send_draft"):
         return RiskTier.T2, "external_email_send"

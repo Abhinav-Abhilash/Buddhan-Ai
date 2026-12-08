@@ -111,6 +111,7 @@ class CoreRegressionTests(unittest.TestCase):
         buf.start_immediate_execution("tell me a long story")
         self.assertEqual(buf.state, BufferState.EXECUTING)
         self.assertTrue(buf.is_stop_command("hey buddha stop"))
+        self.assertFalse(buf.is_stop_command("hey buddha please tell me today's date"))
         with patch("shared_state.request_tts_stop") as mock_tts_stop:
             buf.force_stop()
         mock_tts_stop.assert_called_once()

@@ -119,6 +119,13 @@ class Stage4ProactiveTests(unittest.TestCase):
                 self.assertIn("Alice", txt)
                 self.assertIn("Pay fees", txt)
 
+                rem_list = router.process("list reminders")
+                self.assertEqual(rem_list["status"], "success")
+                self.assertIn("Pay fees", rem_list["response"])
+
+                rem_cancel = router.process("cancel reminder 1")
+                self.assertEqual(rem_cancel["status"], "success")
+
                 # Test YAML routines through normal tool path
                 rmgr = RoutinesManager()
                 self.assertTrue(rmgr.has_routine("good night"))

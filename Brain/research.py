@@ -39,29 +39,72 @@ def _strip_html(html_text: str) -> str:
 
 
 def _default_search(query: str, max_results: int = 3) -> List[Dict[str, str]]:
-    """Lightweight web search returning [{title, url, snippet}]."""
+    """Lightweight web search returning [{title, url, snippet}] using official/public JSON & search endpoints."""
     results: List[Dict[str, str]] = []
+    seen: set[str] = set()
+
+    def _add(title: str, url: str, snippet: str = ""):
+        u = (url or "").strip()
+        if u.startswith("http") and u not in seen:
+            seen.add(u)
+            results.append({"title": title or u, "url": u, "snippet": snippet or ""})
+
+    # 1. Optional duckduckgo_search / ddgs package if installed
     try:
-        resp = requests.get(
-            "https://html.duckduckgo.com/html/",
-            params={"q": query},
-            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) BUDDHA/1.0"},
-            timeout=10,
-        )
-        if resp.status_code == 200 and resp.text:
-            links = re.findall(r'<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>(.*?)</a>', resp.text, re.I | re.S)
-            for href, raw_title in links[:max_results]:
-                url = href
-                if "uddg=" in href:
-                    m = re.search(r"uddg=([^&]+)", href)
-                    if m:
-                        url = urllib.parse.unquote(m.group(1))
-                title = _strip_html(raw_title)
-                if url.startswith("http"):
-                    results.append({"title": title or url, "url": url, "snippet": ""})
+        try:
+            from ddgs import DDGS  # type: ignore
+        except ImportError:
+            from duckduckgo_search import DDGS  # type: ignore
+        with DDGS() as ddgs:
+            for item in ddgs.text(query, max_results=max_results):
+                _add(item.get("title", ""), item.get("href", ""), item.get("body", ""))
+        if results:
+            return results[:max_results]
     except Exception:
         pass
-    return results
+
+    # 2. DuckDuckGo Instant Answer JSON API
+    try:
+        r_ia = requests.get(
+            "https://api.duckduckgo.com/",
+            params={"q": query, "format": "json", "no_html": 1, "skip_disambig": 1},
+            headers={"User-Agent": "BuddhaAI/1.0"},
+            timeout=8,
+        )
+        if r_ia.status_code == 200:
+            data = r_ia.json()
+            if data.get("AbstractURL") and data.get("AbstractText"):
+                _add(data.get("Heading") or query, data["AbstractURL"], data["AbstractText"][:400])
+            for topic in (data.get("RelatedTopics") or [])[:max_results]:
+                if isinstance(topic, dict) and topic.get("FirstURL") and topic.get("Text"):
+                    _add(topic["Text"][:80], topic["FirstURL"], topic["Text"][:300])
+    except Exception:
+        pass
+
+    # 3. Wikipedia OpenSearch API (fallback / enrichment with full query, then concise terms)
+    if len(results) < max_results:
+        stop_q = {"what", "are", "the", "key", "and", "or", "for", "of", "in", "how", "does", "why", "is", "to"}
+        short_q = " ".join(w for w in re.findall(r"[A-Za-z0-9./-]+", query) if w.lower() not in stop_q)[:60]
+        for q_try in dict.fromkeys([query, short_q]):
+            if not q_try or len(results) >= max_results:
+                continue
+            try:
+                r_w = requests.get(
+                    "https://en.wikipedia.org/w/api.php",
+                    params={"action": "opensearch", "search": q_try, "limit": max_results, "format": "json"},
+                    headers={"User-Agent": "BuddhaAI/1.0 (https://github.com/Abhinav-Abhilash/Buddhan-Ai)"},
+                    timeout=8,
+                )
+                if r_w.status_code == 200:
+                    arr = r_w.json()
+                    if isinstance(arr, list) and len(arr) >= 4:
+                        titles, descs, urls = arr[1], arr[2], arr[3]
+                        for t, d, u in zip(titles, descs, urls):
+                            _add(str(t), str(u), str(d))
+            except Exception:
+                pass
+
+    return results[:max_results]
 
 
 def _default_fetch(url: str) -> str:
