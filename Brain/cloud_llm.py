@@ -29,9 +29,11 @@ def generate_text(
     temperature: float = 0.4,
     max_output_tokens: int = 900,
     timeout: int = DEFAULT_TIMEOUT_SECONDS,
+    task_type: Optional[str] = "email_compose",
 ) -> str:
     """
-    Generate text using Google Gemini REST API with GEMINI_API_KEY & GEMINI_MODEL from .env.
+    Generate text using Google Gemini REST API (preferring GEMINI_MODEL_PRO when set
+    for strong tasks, else GEMINI_MODEL) with CloudGuard redaction and privacy checks.
     Raises CloudLLMError with a clear message if unconfigured, timed out, or failed.
     """
     load_dotenv(override=False)
@@ -48,7 +50,9 @@ def generate_text(
         pass
 
     api_key = (os.getenv("GEMINI_API_KEY") or "").strip()
-    model = (os.getenv("GEMINI_MODEL") or "").strip()
+    pro_model = (os.getenv("GEMINI_MODEL_PRO") or "").strip()
+    base_model = (os.getenv("GEMINI_MODEL") or "").strip()
+    model = (pro_model if (task_type in ("email_compose", "deep_research_write", "plan") and pro_model and "YOUR_" not in pro_model) else base_model)
 
     if not api_key or api_key == "YOUR_GEMINI_API_KEY_HERE":
         raise CloudLLMError("GEMINI_API_KEY is not set in .env.")

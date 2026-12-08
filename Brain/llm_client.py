@@ -311,8 +311,47 @@ def chat(
     thinking: bool = False,
     timeout: int = 25,
     allow_ollama_fallback: bool = True,
+    task_type: Optional[str] = None,
+    tier: Optional[str] = None,
 ) -> LLMResponse:
-    """Call active provider (Gemini -> OpenRouter -> Ollama) cleanly with CloudGuard redaction."""
+    """Call active provider cleanly via ModelRouter (when ladder/providers configured) or legacy chain with CloudGuard."""
+    # Delegate to Stage 3 ModelRouter when explicit task_type/tier or extended providers are configured
+    use_router = bool(
+        task_type
+        or tier
+        or os.getenv("BUDDHA_PROVIDER_ORDER")
+        or os.getenv("GROQ_API_KEY")
+        or os.getenv("ANTHROPIC_API_KEY")
+        or os.getenv("OPENAI_COMPAT_API_KEY")
+        or os.getenv("GEMINI_MODEL_FAST")
+        or os.getenv("GEMINI_MODEL_PRO")
+    )
+    if use_router and model is None:
+        try:
+            from Brain.router import get_model_router
+            r_res = get_model_router().chat(
+                messages,
+                task_type=task_type,
+                tier=tier,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                json_mode=json_mode,
+                thinking=thinking,
+                timeout=min(15, int(timeout)),
+                image_bytes=image_bytes,
+                image_mime=image_mime,
+                allow_ollama_fallback=allow_ollama_fallback,
+            )
+            if r_res.content and not r_res.error:
+                return LLMResponse(
+                    content=r_res.content,
+                    provider=r_res.provider,
+                    model=r_res.model,
+                    thinking=r_res.thinking,
+                )
+        except Exception:
+            pass
+
     provider = active_provider_name()
 
     cloud_messages = messages

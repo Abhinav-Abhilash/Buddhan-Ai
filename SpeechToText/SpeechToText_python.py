@@ -220,10 +220,17 @@ def listen():
                     set_voice_popup_status("Processing...")
                     continue
 
+                t_stt0 = time.perf_counter()
                 command = detector.get_command()
 
                 if not command:
                     continue
+
+                try:
+                    from Brain.router import get_latency_tracker
+                    get_latency_tracker().record("stt", (time.perf_counter() - t_stt0) * 1000.0)
+                except Exception:
+                    pass
 
                 # Skip if TTS started speaking while we were collecting
                 if get_speaking():

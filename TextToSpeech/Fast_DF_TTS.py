@@ -255,11 +255,19 @@ def speak(text: str, voice: str = DEFAULT_GEMINI_VOICE) -> None:
         # Play audio (interruptible via pygame mixer, playsound fallback)
         if success and os.path.exists(output_file) and os.path.getsize(output_file) > 0:
             print(f"[TTS] Speaking: {text[:40]}...")
+            t_tts0 = _time.perf_counter()
             set_speaking(True)  # Signal that TTS is speaking
             try:
                 _play_interruptible(output_file)
             finally:
                 set_speaking(False)  # Signal that TTS is done
+                try:
+                    from Brain.router import get_latency_tracker
+                    lt = get_latency_tracker()
+                    lt.record("tts", ( _time.perf_counter() - t_tts0 ) * 1000.0)
+                    lt.commit_turn()
+                except Exception:
+                    pass
             print("[TTS] Done speaking")
         else:
             print("[TTS] No audio generated")

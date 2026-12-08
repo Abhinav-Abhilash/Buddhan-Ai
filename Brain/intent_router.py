@@ -162,6 +162,11 @@ class IntentRouter:
             Dict with status, intent, and any results/responses
         """
         _safe_print(f"[Router] Processing: '{user_input[:100]}'")
+        try:
+            from Brain.router import get_latency_tracker
+            get_latency_tracker().mark_start("route")
+        except Exception:
+            pass
 
         # â”€â”€ FAST PATH 1: WhatsApp chained send â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         # Must be checked FIRST â€” before any LLM call â€” so that large chained
@@ -284,6 +289,28 @@ class IntentRouter:
         except Exception as _s1_err:
             _safe_print(f"[Router] Stage 1 fast path error: {_s1_err}")
 
+        # ── FAST PATH 2F: Stage 3 Speed & Model Ladder queries ─────────────
+        try:
+            ul_m = (user_input or "").strip().lower().rstrip("?.!")
+            if ul_m in ("how fast are you", "latency", "show latency", "speed report"):
+                from Brain.router import get_latency_tracker
+                msg = get_latency_tracker().format_report()
+                speak_async(msg)
+                return {"status": "success", "intent": "SPEED_REPORT", "response": msg}
+            if ul_m in ("which model are you using", "what model are you using", "current model"):
+                from Brain.router import get_model_router
+                msg = get_model_router().get_last_model_info()
+                speak_async(msg)
+                return {"status": "success", "intent": "MODEL_INFO", "response": msg}
+            if ul_m in ("use the best model for this", "use strong model", "use best model"):
+                from Brain.router import get_model_router
+                get_model_router().set_force_strong_next(True)
+                msg = "Okay, I'll use the strongest available model for your next request."
+                speak_async(msg)
+                return {"status": "success", "intent": "MODEL_OVERRIDE", "response": msg}
+        except Exception as _s3_err:
+            _safe_print(f"[Router] Stage 3 meta command error: {_s3_err}")
+
         # ── FAST PATH 3: Favorite song playback (prevent LLM example hallucination) ──
         try:
             from Brain.tools_registry import is_favorite_song_request
@@ -377,6 +404,23 @@ class IntentRouter:
         except Exception:
             pass
 
+        # ── FAST PATH 5: Stage 3 ~40 zero-LLM regex commands ──────────────
+        try:
+            from Brain.fast_path import try_fast_path
+            from Brain.router import get_latency_tracker
+            fp = try_fast_path(user_input)
+            if fp is not None:
+                get_latency_tracker().mark_end("route")
+                if fp["kind"] == "direct":
+                    msg = fp["response"]
+                    speak_async(msg)
+                    get_latency_tracker().commit_turn()
+                    return {"status": "success", "intent": fp["intent"], "response": msg, "fast_path": True}
+                if fp["kind"] == "action":
+                    return self._handle_action(fp["result"], user_input)
+        except Exception as _fp3_err:
+            _safe_print(f"[Router] Fast path error: {_fp3_err}")
+
         # HARDCODED RESEARCH TRIGGER (User Request: "paste teh promtp")
         if "research" in user_input.lower():
             print(f"[Router] Hardcoded keyword 'research' detected -> Forcing ChatGPT")
@@ -396,7 +440,15 @@ class IntentRouter:
             )
         else:
             # Step 1: Classify intent via LLM
-            result = self.engine.classify(user_input)
+            try:
+                from Brain.router import get_latency_tracker
+                _lt = get_latency_tracker()
+                _lt.mark_end("route")
+                _lt.mark_start("llm")
+                result = self.engine.classify(user_input)
+                _lt.mark_end("llm")
+            except Exception:
+                result = self.engine.classify(user_input)
         
         print(f"[Router] Intent: {result.intent} (confidence: {result.confidence:.2f})")
         
@@ -447,8 +499,17 @@ class IntentRouter:
         elif tl.startswith("delete file "):
             resolved_tool, resolved_params = "file_delete", {"path": target_cmd[12:].strip()}
         else:
-            res = self.engine.classify(target_cmd)
-            resolved_tool, resolved_params = res.tool, (res.params or {})
+            from Brain.fast_path import try_fast_path
+            fp = try_fast_path(target_cmd)
+            if fp and fp["kind"] == "action":
+                resolved_tool, resolved_params = fp["result"].tool, (fp["result"].params or {})
+            elif fp and fp["kind"] == "direct":
+                msg = f"Dry run: direct fast-path handler ({fp['intent']}) | tier T0 | no approval needed. Nothing executed."
+                speak_async(msg)
+                return {"status": "dry_run", "tool": fp["intent"], "tier": "T0", "needs_approval": False, "response": msg}
+            else:
+                res = self.engine.classify(target_cmd)
+                resolved_tool, resolved_params = res.tool, (res.params or {})
 
         if not resolved_tool:
             msg = f"Dry run: '{target_cmd}' does not map to a tool (would answer as query)."

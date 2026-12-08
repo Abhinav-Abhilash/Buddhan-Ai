@@ -1,0 +1,84 @@
+# Model Ladder Configuration for BUDDHA
+# All actual model IDs are read from environment variables (.env) — never hardcoded here.
+
+provider_order_env: BUDDHA_PROVIDER_ORDER
+default_provider_order:
+  - gemini
+  - groq
+  - openrouter
+  - openai_compat
+  - anthropic
+  - ollama
+
+tiers:
+  fast:
+    thinking: false
+    candidates:
+      - provider: gemini
+        model_env: GEMINI_MODEL_FAST
+        fallback_env: GEMINI_MODEL
+      - provider: groq
+        model_env: GROQ_MODEL
+      - provider: openrouter
+        model_env: OPENROUTER_MODEL
+      - provider: openai_compat
+        model_env: OPENAI_COMPAT_MODEL
+      - provider: anthropic
+        model_env: ANTHROPIC_MODEL_FAST
+        fallback_env: ANTHROPIC_MODEL
+      - provider: ollama
+        model_env: OLLAMA_MODEL
+        fallback_env: BUDDHA_FAST_MODEL
+
+  standard:
+    thinking: false
+    candidates:
+      - provider: gemini
+        model_env: GEMINI_MODEL_STANDARD
+        fallback_env: GEMINI_MODEL
+      - provider: groq
+        model_env: GROQ_MODEL
+      - provider: openrouter
+        model_env: OPENROUTER_MODEL
+      - provider: openai_compat
+        model_env: OPENAI_COMPAT_MODEL
+      - provider: anthropic
+        model_env: ANTHROPIC_MODEL
+      - provider: ollama
+        model_env: OLLAMA_MODEL
+        fallback_env: BUDDHA_FAST_MODEL
+
+  strong:
+    thinking: true
+    candidates:
+      - provider: gemini
+        model_env: GEMINI_MODEL_PRO
+        fallback_env: GEMINI_MODEL
+      - provider: groq
+        model_env: GROQ_MODEL_PRO
+        fallback_env: GROQ_MODEL
+      - provider: anthropic
+        model_env: ANTHROPIC_MODEL
+      - provider: openrouter
+        model_env: OPENROUTER_MODEL_PRO
+        fallback_env: OPENROUTER_MODEL
+      - provider: openai_compat
+        model_env: OPENAI_COMPAT_MODEL_PRO
+        fallback_env: OPENAI_COMPAT_MODEL
+      - provider: ollama
+        model_env: BUDDHA_DEEP_MODEL
+        fallback_env: OLLAMA_MODEL
+
+task_types:
+  chat: fast
+  intent: fast
+  deep_research_read: fast
+  session_summary: fast
+  memory_extract: standard
+  general_query: standard
+  email_compose: strong
+  deep_research_write: strong
+  plan: strong
+  vision: strong
+  code_skill: strong
+  reasoning: strong
