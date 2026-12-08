@@ -98,6 +98,9 @@ class CoreRegressionTests(unittest.TestCase):
             req = router.process("whatsapp mom saying on my way")
             if req.get("status") == "approval_required":
                 res = router.process("yes")
+            elif req.get("status") == "queued_outbox":
+                oid = req.get("outbox_id")
+                res = router.process(f"approve {oid}")
             else:
                 res = req
         self.assertEqual(res.get("status"), "success")

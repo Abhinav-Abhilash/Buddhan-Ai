@@ -83,29 +83,29 @@ class Stage1SafetyTests(unittest.TestCase):
                     ok, reason, _ = validate_delete_path(bad)
                     self.assertFalse(ok, f"Should refuse {bad}: {reason}")
 
-                # Target inside BUDDHA_ALLOWED_DIRS succeeds only with exact approval
+                # Target inside BUDDHA_ALLOWED_DIRS queues cleanly in Outbox (Stage 2) or requires approval (Stage 1)
                 router = IntentRouter()
-                res_shell = router._handle_action(
-                    IntentResult("SYSTEM_CONTROL", 1.0, "file_delete", {"path": str(target)}, None, "t"),
-                    f"delete file {target}",
-                )
-                self.assertEqual(res_shell["status"], "approval_required")
-                self.assertEqual(res_shell["exact_phrase"], "yes, delete it")
-                self.assertTrue(target.exists())
-
-                # Wrong confirmation cancels
                 with patch("Brain.intent_router.speak_async"):
-                    bad_ans = router.process("yes")
-                self.assertEqual(bad_ans["status"], "cancelled")
-                self.assertTrue(target.exists())
-
-                # Exact confirmation moves to _trash cleanly
-                with patch("Brain.intent_router.speak_async"):
-                    router._handle_action(
+                    res_del = router._handle_action(
                         IntentResult("SYSTEM_CONTROL", 1.0, "file_delete", {"path": str(target)}, None, "t"),
                         f"delete file {target}",
                     )
-                    good_ans = router.process("yes, delete it")
+                self.assertIn(res_del["status"], ("approval_required", "queued_outbox"))
+                self.assertTrue(target.exists())
+
+                with patch("Brain.intent_router.speak_async"):
+                    if res_del["status"] == "queued_outbox":
+                        oid = res_del["outbox_id"]
+                        good_ans = router.process(f"approve {oid}")
+                    else:
+                        bad_ans = router.process("yes")
+                        self.assertEqual(bad_ans["status"], "cancelled")
+                        self.assertTrue(target.exists())
+                        router._handle_action(
+                            IntentResult("SYSTEM_CONTROL", 1.0, "file_delete", {"path": str(target)}, None, "t"),
+                            f"delete file {target}",
+                        )
+                        good_ans = router.process("yes, delete it")
                 self.assertEqual(good_ans["status"], "success")
                 self.assertFalse(target.exists())
 

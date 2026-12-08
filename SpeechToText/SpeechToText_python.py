@@ -161,6 +161,16 @@ def listen():
                 except Exception:
                     pass
 
+            if active_followup is None:
+                try:
+                    from Brain.outbox import get_outbox
+                    ob = get_outbox()
+                    if ob.is_followup_active():
+                        active_followup = ob
+                        followup_label = "Outbox Answer"
+                except Exception:
+                    pass
+
             state = buffer.state
 
             # ────────────────────────────────────────────────────────

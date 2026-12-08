@@ -661,6 +661,14 @@ class ToolsRegistry:
             optional_params=["mode", "limit"]
         ))
 
+        self.register(ToolDefinition(
+            name="outbox_manage",
+            description="View, approve, reject, or edit items in the Approval Outbox",
+            handler=lambda params: self._handle_outbox_manage(params),
+            required_params=["action"],
+            optional_params=["id", "text"]
+        ))
+
     def _handle_open_app(self, params: Dict, open_func: Callable):
         """Handle opening single or multiple apps with outcome verification."""
         from Brain.guards import OutcomeVerifier
@@ -1853,6 +1861,23 @@ class ToolsRegistry:
         limit = int(params.get("limit") or 5)
         return log.format_recent_summary(limit=limit)
 
+    def _handle_outbox_manage(self, params: Dict) -> str:
+        from Brain.outbox import get_outbox
+        ob = get_outbox()
+        act = str(params.get("action", "show")).strip().lower()
+        if act == "show":
+            return ob.format_outbox()
+        if act == "approve_all":
+            return ob.request_approve_all().get("response", "")
+        item_id = int(params.get("id") or 0)
+        if act == "approve":
+            return ob.approve(item_id).get("response", "")
+        if act == "reject":
+            return ob.reject(item_id).get("response", "")
+        if act == "edit":
+            return ob.request_edit(item_id, str(params.get("text") or "")).get("response", "")
+        return f"Unknown outbox action: {act}"
+
     def register(self, tool: ToolDefinition):
         """Register a tool definition."""
         self._tools[tool.name] = tool
@@ -1897,6 +1922,39 @@ class ToolsRegistry:
         if not loop_ok:
             audit.record(tool_name, exec_params, tier.label, "blocked_loop", loop_err)
             raise RuntimeError(loop_err)
+
+        # Stage 2 Outbox enforcement for unapproved direct send/post/delete callers
+        if not approved and not exec_params.get("_approved"):
+            from Brain.outbox import OUTBOX_REQUIRED_TOOLS, get_outbox
+            if tool_name in OUTBOX_REQUIRED_TOOLS:
+                if tool_name == "file_delete":
+                    from Brain.policy import validate_delete_path
+                    raw_p = str(exec_params.get("path") or exec_params.get("file_path") or "").strip()
+                    p_ok, p_err, _ = validate_delete_path(raw_p)
+                    if not p_ok:
+                        audit.record(tool_name, exec_params, tier.label, "blocked_path", p_err)
+                        raise PermissionError(p_err)
+                target = str(
+                    exec_params.get("to")
+                    or exec_params.get("contact")
+                    or exec_params.get("path")
+                    or exec_params.get("file_path")
+                    or exec_params.get("file_id")
+                    or exec_params.get("draft_id")
+                    or tool_name
+                )
+                oid = get_outbox().enqueue(
+                    kind=tool_name,
+                    tool=tool_name,
+                    target=target,
+                    payload=exec_params,
+                    tier=tier.label,
+                    subject=str(exec_params.get("subject", "")),
+                    preview=str(exec_params.get("message") or exec_params.get("body") or target)[:140],
+                )
+                msg = f"Queued {tool_name} in Approval Outbox as item #{oid}."
+                audit.record(tool_name, exec_params, tier.label, "queued_outbox", msg)
+                return msg
 
         if not tool.handler:
             raise ValueError(f"No handler registered for tool: {tool_name}")

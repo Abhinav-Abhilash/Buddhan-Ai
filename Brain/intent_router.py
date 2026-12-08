@@ -216,6 +216,47 @@ class IntentRouter:
         except Exception as _ap_err:
             _safe_print(f"[Router] Approval error: {_ap_err}")
 
+        # ── FAST PATH 2E: Stage 2 Approval Outbox follow-ups & commands ─────
+        try:
+            import re as _re_ob
+            from Brain.outbox import get_outbox
+            ob = get_outbox()
+            if ob.is_followup_active():
+                ob_res = ob.handle_followup(user_input)
+                if ob_res.get("response"):
+                    speak_async(ob_res["response"])
+                return ob_res
+
+            ul_ob = _re_ob.sub(r"[?!.]+$", "", (user_input or "").strip()).strip()
+            ul_ob_l = ul_ob.lower()
+            if ul_ob_l in ("show outbox", "open outbox", "outbox", "check outbox", "list outbox"):
+                txt = ob.format_outbox()
+                show_results_in_popup("Approval Outbox", txt)
+                speak_async(txt.splitlines()[0])
+                return {"status": "success", "intent": "OUTBOX", "response": txt}
+            if ul_ob_l == "approve all":
+                res = ob.request_approve_all()
+                speak_async(res["response"])
+                return res
+            m_app = _re_ob.match(r"^approve\s+(?:item\s+|#)?(\d+)$", ul_ob_l)
+            if m_app:
+                res = ob.approve(int(m_app.group(1)))
+                speak_async(res["response"])
+                return res
+            m_rej = _re_ob.match(r"^(?:reject|discard|cancel)\s+(?:item\s+|#)?(\d+)$", ul_ob_l)
+            if m_rej:
+                res = ob.reject(int(m_rej.group(1)))
+                speak_async(res["response"])
+                return res
+            m_ed = _re_ob.match(r"^edit\s+(?:item\s+|#)?(\d+)(?:\s+(?:to|with|saying)\s+(.+))?$", ul_ob, flags=_re_ob.I)
+            if m_ed:
+                inline = (m_ed.group(2) or "").strip()
+                res = ob.request_edit(int(m_ed.group(1)), inline_text=inline)
+                speak_async(res["response"])
+                return res
+        except Exception as _ob_err:
+            _safe_print(f"[Router] Outbox error: {_ob_err}")
+
         # ── FAST PATH 2D: Safety commands (dry run / action log / undo) ────
         try:
             ul_s = (user_input or "").strip().lower().rstrip("?.!")
@@ -434,15 +475,17 @@ class IntentRouter:
         
         print(f"[Router] Executing tool: {tool_name} with params: {params}")
 
-        # ===== STAGE 1 POLICY / EGRESS / APPROVAL GATE =====
+        # ===== STAGE 1/2 POLICY, OUTBOX, EGRESS & APPROVAL GATE =====
         if not _bypass_approval:
             try:
                 from Brain.action_log import get_action_log
+                from Brain.outbox import OUTBOX_REQUIRED_TOOLS, get_outbox
                 from Brain.policy import (
                     check_egress_allowed,
                     get_approval_manager,
                     get_policy_state,
                     get_tool_tier,
+                    validate_delete_path,
                 )
                 egress_ok, egress_err = check_egress_allowed(tool_name, params)
                 if not egress_ok:
@@ -452,6 +495,50 @@ class IntentRouter:
                     return {"status": "blocked", "intent": result.intent, "tool": tool_name, "error": egress_err, "response": egress_err}
 
                 tier, _ = get_tool_tier(tool_name, params)
+
+                # Stage 2: Route every send/post/delete action through persistent Outbox
+                if tool_name in OUTBOX_REQUIRED_TOOLS:
+                    if tool_name == "file_delete":
+                        raw_p = str(params.get("path") or params.get("file_path") or "").strip()
+                        p_ok, p_err, _ = validate_delete_path(raw_p)
+                        if not p_ok:
+                            get_action_log().record(tool_name, params, tier.label, "blocked_path", p_err)
+                            speak_async(p_err)
+                            return {"status": "blocked", "intent": result.intent, "tool": tool_name, "error": p_err, "response": p_err}
+
+                    payload = dict(params)
+                    payload["user_input"] = user_input
+                    target = str(
+                        params.get("to")
+                        or params.get("contact")
+                        or params.get("path")
+                        or params.get("file_path")
+                        or params.get("file_id")
+                        or params.get("draft_id")
+                        or tool_name
+                    )
+                    preview = str(params.get("message") or params.get("body") or params.get("subject") or target)[:140]
+                    oid = get_outbox().enqueue(
+                        kind=tool_name,
+                        tool=tool_name,
+                        target=target,
+                        payload=payload,
+                        tier=tier.label,
+                        subject=str(params.get("subject", "")),
+                        preview=preview,
+                    )
+                    msg = f"Queued {tool_name} for {target} in your Approval Outbox as item #{oid}. Say 'show outbox' or 'approve {oid}'."
+                    get_action_log().record(tool_name, params, tier.label, "queued_outbox", msg)
+                    speak_async(msg)
+                    return {
+                        "status": "queued_outbox",
+                        "outbox_id": oid,
+                        "intent": result.intent,
+                        "tool": tool_name,
+                        "tier": tier.label,
+                        "response": msg,
+                    }
+
                 policy = get_policy_state()
                 needs, reason = policy.needs_approval(tool_name, tier)
                 if needs:

@@ -131,6 +131,18 @@ class SpeechBuffer:
                 return
         except Exception:
             pass
+        try:
+            from Brain.policy import get_approval_manager
+            if get_approval_manager().is_active():
+                return
+        except Exception:
+            pass
+        try:
+            from Brain.outbox import get_outbox
+            if get_outbox().is_followup_active():
+                return
+        except Exception:
+            pass
 
         with self._lock:
             self._cancel_event.set()

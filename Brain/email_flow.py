@@ -447,12 +447,36 @@ class EmailDraftFlow:
         if res.get("status") != "success":
             err = res.get("error", "Apps Script draft request failed")
             print(f"[EmailFlow] Gmail draft error: {err}")
+            try:
+                from Brain.outbox import get_outbox
+                get_outbox().upsert_email_draft(
+                    draft_ref=self._draft_id,
+                    to_email=self._to_email,
+                    subject=self._subject,
+                    body=self._body,
+                    cc=cc_str,
+                    bcc=bcc_str,
+                )
+            except Exception:
+                pass
             return False, str(err)
 
         data = res.get("data") or {}
         if data.get("draftId"):
             self._draft_id = str(data["draftId"])
         print(f"[EmailFlow] Draft synced draftId={self._draft_id} to={self._to_email} subject={self._subject!r}")
+        try:
+            from Brain.outbox import get_outbox
+            get_outbox().upsert_email_draft(
+                draft_ref=self._draft_id,
+                to_email=self._to_email,
+                subject=self._subject,
+                body=self._body,
+                cc=cc_str,
+                bcc=bcc_str,
+            )
+        except Exception:
+            pass
         return True, self._draft_id
 
     def _format_summary_and_options(self, draft_saved: bool, draft_err: str = "") -> str:
@@ -770,6 +794,11 @@ class EmailDraftFlow:
             if self._draft_id:
                 get_google_client().delete_draft(self._draft_id)
                 print(f"[EmailFlow] Deleted draftId={self._draft_id}")
+                try:
+                    from Brain.outbox import get_outbox
+                    get_outbox().mark_draft_ref_status(self._draft_id, "rejected", "Draft discarded by user")
+                except Exception:
+                    pass
             self._clear_locked()
             return {"status": "success", "intent": "EMAIL_FLOW", "step": "idle", "response": "Draft discarded."}
 
@@ -804,6 +833,11 @@ class EmailDraftFlow:
 
         if res.get("status") == "success":
             print(f"[EmailFlow] Sent email to={self._to_email} draftId={self._draft_id or 'direct'}")
+            try:
+                from Brain.outbox import get_outbox
+                get_outbox().mark_draft_ref_status(self._draft_id, "done", f"Sent to {self._to_email}")
+            except Exception:
+                pass
             self._clear_locked()
             return {"status": "success", "intent": "EMAIL_FLOW", "step": "idle", "response": "Email sent."}
 
