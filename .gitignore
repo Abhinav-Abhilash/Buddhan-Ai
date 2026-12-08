@@ -29,3 +29,6 @@ input.txt
 screenshots/
 Agents/DATA/screenshots/
 chat_history.txt
+DATA/_trash/
+DATA/voiceprint.npz
+research/*.md

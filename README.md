@@ -40,7 +40,8 @@ A modular personal AI assistant for Windows built with wake-word voice control (
   - **Telegram Bot** (`telegram_bot.py`): Full text mirror of the voice brain pipeline.
   - **Google Workspace Bridge** (`apps_script/buddha_bridge.gs` + `Brain/google_workspace_client.py`): Gmail, Drive, Calendar, and Sheets via Google Apps Script.
   - **n8n Webhook Bridge** (`Automations/Webhooks/n8n_bridge.py`): Flask webhook server exposing `/webhook/buddha-brain`, `/webhook/buddha-response`, and `/health`.
-  - **MCP & Obsidian Tools** (`Tools/MCP/`, `Tools/obsidian_integration.py`): DuckDuckGo web search, GitHub repo lookup, and Markdown note creation.
+  - **MCP & Obsidian Tools** (`Tools/MCP/`, `Tools/obsidian_integration.py`): DuckDuckGo web search, GitHub repo lookup, configurable stdio/HTTP MCP servers (T2 default), and Markdown note creation.
+- **Safety Core, Approval Outbox, Speed & Agents (`best-of-buddha`)**: Deterministic `T0`–`T3` risk tiers, taint tracking, SQLite audit log & `DATA/_trash` undo, persistent Approval Outbox, 3-tier model ladder (`Brain/models.yaml`) + provider circuit breaker, background SQLite scheduler & morning briefing, two-tier deep research (`research/`), SQLite FTS5 reviewable memory + personas (`personas/`), `SKILL.md` workflows (`skills/`), and local MFCC voiceprint + two-stage wake gate. See [FEATURES.md](docs/FEATURES.md) for the complete command list and typed-input CLI (`typed_cli.py`).
 
 ---
 
@@ -200,6 +201,7 @@ Example voice / `input.txt` commands to try:
 - **Screen Vision & UI Guidance**: `"what is this video about?"`, `"what's on my screen?"`, `"how do I export this?"`, `"click Export"`
 - **God's Eye 3D Globe**: `"show me the airspace above India"`, `"closest airplane from my place"`, `"track international space station"`, `"show me all the satellites of starlink"`
 - **Android Phone Control**: `"order Dark Fantasy from Blinkit on my phone"`
+- **Safety, Outbox, Speed, Research, Memory & Skills**: `"show outbox"`, `"dry run delete file test.txt"`, `"what did you just do?"`, `"brief me"`, `"research X and tell me when done"`, `"show new memories"`, `"switch to study buddy"`, `"list skills"`, `"how fast are you?"` — see [FEATURES.md](docs/FEATURES.md) and test anytime without a mic via `.\.venv\Scripts\python.exe typed_cli.py --no-tts`.
 
 ### Docker
 
